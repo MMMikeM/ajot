@@ -112,18 +112,22 @@ test.describe("the PWA's worker saves the lists for the next launch", () => {
 
     const page = await openInFlightMode(`/task/${id}`);
     await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(title);
+    // A message's notification opens the task at its conversation
+    const fromMessage = await openInFlightMode(`/task/${id}?at=conversation`);
+    await expect(fromMessage.getByRole("textbox", { name: "Title" })).toHaveValue(title);
   });
 });
 
+const shown = () =>
+  worker.evaluate(async () =>
+    (
+      await (
+        self as unknown as { registration: ServiceWorkerRegistration }
+      ).registration.getNotifications()
+    ).map(({ title, body }) => ({ title, body })),
+  );
+
 test("a changes push says what changed, adding to the one before it until the app is opened", async () => {
-  const shown = () =>
-    worker.evaluate(async () =>
-      (
-        await (
-          self as unknown as { registration: ServiceWorkerRegistration }
-        ).registration.getNotifications()
-      ).map(({ title, body }) => ({ title, body })),
-    );
   await deliverPush(context, ORIGIN, {
     type: "changes",
     changed: [{ id: "a", model: "tasks", action: "insert", name: "Milk" }],
@@ -142,6 +146,29 @@ test("a changes push says what changed, adding to the one before it until the ap
 
   // Seen once the app is open, so the next push starts a new list
   await context.newPage().then((page) => page.goto("/"));
+  await expect.poll(shown).toEqual([]);
+});
+
+test("a message push quotes the ones before it on the same task, until it's read", async ({
+  user1Auth,
+}) => {
+  const { id } = await addTask(user1Auth.token, `Passport ${Date.now()}`);
+  const message = (text: string) =>
+    deliverPush(context, ORIGIN, {
+      type: "message",
+      taskId: id,
+      taskTitle: "Passport",
+      said: [{ by: "Sam", text }],
+    });
+  await message("Got the forms");
+  await expect.poll(shown).toEqual([{ title: "Sam · Passport", body: "Got the forms" }]);
+
+  await message("Need your number");
+  await expect
+    .poll(shown)
+    .toEqual([{ title: "Sam · Passport", body: "Got the forms\nNeed your number" }]);
+
+  await context.newPage().then((page) => page.goto(`/task/${id}`));
   await expect.poll(shown).toEqual([]);
 });
 

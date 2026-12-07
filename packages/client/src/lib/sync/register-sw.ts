@@ -45,17 +45,27 @@ const registerPeriodicPrewarm = async (reg: PeriodicSyncRegistration) => {
   await reg.periodicSync.register("prewarm", { minInterval: PREWARM_EVERY_MS });
 };
 
-/**
- * The app on screen shows what changed, and a "changes" notification left open would go on adding
- * each new push to what was already seen.
- */
-const closeChangesShown = (reg: ServiceWorkerRegistration) =>
+const closeShown = (reg: ServiceWorkerRegistration, tag: string) =>
   reg
-    .getNotifications({ tag: "changes" })
+    .getNotifications({ tag })
     .then((shown) => {
       for (const notification of shown) notification.close();
     })
     .catch((err) => console.warn("[sw] couldn't close notifications:", err));
+
+/**
+ * The app on screen shows what changed, and a "changes" notification left open would go on adding
+ * each new push to what was already seen.
+ */
+const closeChangesShown = (reg: ServiceWorkerRegistration) => closeShown(reg, "changes");
+
+/** A conversation on screen has been read, so its notification stops quoting it to the next. */
+export const closeThreadShown = (taskId: string) => {
+  if (location.protocol.endsWith("-extension:") || !("serviceWorker" in navigator)) return;
+  void navigator.serviceWorker
+    .getRegistration()
+    .then((reg) => reg && closeShown(reg, `thread:${taskId}`));
+};
 
 export const registerServiceWorker = () => {
   console.log("[sw] guards:", {

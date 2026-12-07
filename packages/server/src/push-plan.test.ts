@@ -81,6 +81,47 @@ describe("planPushes", () => {
   });
 });
 
+describe("messages", () => {
+  const written = (id: string, text: string, taskId = "t1"): PushBatch["changes"][number] => ({
+    event: { model: "messages", action: "insert", data: { id, taskId, content: text } },
+    source: { userId: FRIEND, deviceId: "their-phone" },
+  });
+  const notified = (text: string, taskId = "t1"): NotificationPayload => ({
+    type: "message",
+    taskId,
+    taskTitle: "Passport",
+    said: [{ by: "Sam", text }],
+  });
+
+  test("a burst on one task is one notification, quoting each message", () => {
+    const batch = {
+      changes: [written("m1", "Got the forms"), written("m2", "Need your number")],
+      notifications: [notified("Got the forms"), notified("Need your number")],
+    };
+    const pushes = planPushes(ME, batch, [laptop], new Map());
+
+    expect(pushes.map((push) => push.message)).toMatchObject([
+      {
+        type: "message",
+        said: [
+          { by: "Sam", text: "Got the forms" },
+          { by: "Sam", text: "Need your number" },
+        ],
+      },
+    ]);
+  });
+
+  test("turned off, they aren't told of as a change either", () => {
+    const muted = prefs([[laptop, { muted: ["messages"] }]]);
+    const batch = {
+      changes: [written("m1", "Got the forms")],
+      notifications: [notified("Got the forms")],
+    };
+
+    expect(sentTo(planPushes(ME, batch, [laptop], muted))).toEqual({});
+  });
+});
+
 describe("what a change push says", () => {
   const edit = (id: string, deviceId: string, userId = ME) => ({
     event: { model: "tasks", action: "update", data: { id, title: `Task ${id}` } } as const,

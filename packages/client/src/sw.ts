@@ -28,7 +28,7 @@ import {
   GROUPED_KEY,
   type Group,
   type ReplacingOptions,
-  withChangesShown,
+  withEarlierShown,
 } from "~/lib/notification-group";
 
 declare let self: ServiceWorkerGlobalScope;
@@ -178,11 +178,12 @@ const ICON = "/icons/icon-192.png";
 /**
  * One notification per thing it's about, the newest replacing the last, or with grouping on in
  * Settings, one for everything. A "changes" notification makes no sound, and lists what the one
- * it replaces did too; anything else replacing an older notification still alerts.
+ * it replaces did too; a message quotes the ones before it. Anything but "changes" replacing an
+ * older notification still alerts.
  */
 const show = async (incoming: ShownNotification) => {
   const showing = await self.registration.getNotifications();
-  const notification = withChangesShown(
+  const notification = withEarlierShown(
     incoming,
     showing.map((shown) => shown.data as unknown),
   );
@@ -193,7 +194,7 @@ const show = async (incoming: ShownNotification) => {
       body: notification.body,
       icon: ICON,
       tag: notification.tag,
-      data: { url: notification.url, changes: notification.changes },
+      data: { url: notification.url, changes: notification.changes, thread: notification.thread },
       ...sound,
     });
   const [open] = await self.registration.getNotifications({ tag: GROUP_TAG });

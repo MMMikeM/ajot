@@ -1,4 +1,4 @@
-import { and, eq, getColumns, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, getColumns, inArray, lt } from "drizzle-orm";
 import type { z } from "@hono/zod-openapi";
 import { createInsertSchema, createSelectSchema, createUpdateSchema } from "drizzle-orm/zod";
 import { isoDatetime } from "@newtab-todo/shared/iso-schema";
@@ -85,18 +85,19 @@ export const findOwn = async (id: string, userId: string) =>
 // Both stamps are the device's, and the thread is ordered by when each was written: a clock
 // running fast would otherwise keep its message below every later one
 export const insert = async (data: Insert) => {
-  const [row] = await db
+  const [added] = await db
     .insert(messages)
     .values(stampsNotAfterNow(data, ["createdAt", "updatedAt"]))
-    .onConflictDoUpdate({
-      target: messages.id,
-      // A retry after a lost response gets its message back; someone else's id is refused
-      set: { updatedAt: sql`${messages.updatedAt}` },
-      setWhere: eq(messages.userId, data.userId),
-    })
+    .onConflictDoNothing({ target: messages.id })
     .returning(sentColumns);
-  if (!row) throw new IdTakenError("message", data.id);
-  return row;
+  if (added) return { row: added, fresh: true };
+  // A retry after a lost response gets its message back; someone else's id is refused
+  const kept = await db.query.messages.findFirst({
+    where: { id: data.id, userId: data.userId },
+    columns: unsent,
+  });
+  if (!kept) throw new IdTakenError("message", data.id);
+  return { row: kept, fresh: false };
 };
 
 // Someone else's message reads as missing, as with a stale write, so its id can't be probed

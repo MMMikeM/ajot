@@ -13,6 +13,8 @@ import { AddRow } from "~/components/task/detail-row";
 import { SectionHeading, useInlineEdit } from "~/components/task/detail-items";
 import { pushActionToast, pushUndoToast, quoted } from "~/lib/undo-toast";
 import { cn } from "~/lib/utils";
+import { useSheetSettled } from "~/components/ui/drawer";
+import { closeThreadShown } from "~/lib/sync/register-sw";
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
@@ -181,16 +183,36 @@ const Bubble = ({
 };
 
 /** A task's conversation, shown once someone else can see it or someone has written in it. */
-export const Thread = ({ task, people }: { task: Task; people: ThreadPeople }) => {
+export const Thread = ({
+  task,
+  people,
+  openAtEnd = false,
+}: {
+  task: Task;
+  people: ThreadPeople;
+  /** Opened from a message's notification, so the newest is what shows */
+  openAtEnd?: boolean;
+}) => {
   const me = useCurrentUser();
   const messages = useThread(task.id);
   const endRef = useRef<HTMLDivElement>(null);
   const count = messages.length;
   const lastIsMine = messages.at(-1)?.userId === me?.id;
+  useEffect(() => closeThreadShown(task.id), [task.id, count]);
+
   // What you've just sent comes into view above the composer, as in any chat
   useEffect(() => {
     if (lastIsMine) endRef.current?.scrollIntoView({ block: "nearest" });
   }, [count, lastIsMine]);
+
+  // Once the sheet settles: opening sets its own scroll, at the top
+  const settled = useSheetSettled();
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (!openAtEnd || !settled || arrived.current || count === 0) return;
+    arrived.current = true;
+    endRef.current?.scrollIntoView({ block: "nearest" });
+  }, [count, openAtEnd, settled]);
 
   const whom = withWhom(people);
   if (!me || (!whom && count === 0)) return null;

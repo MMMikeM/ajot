@@ -1,4 +1,8 @@
-import { toNotification, type PushPayload } from "@newtab-todo/shared/push-payload";
+import {
+  toNotification,
+  type PushPayload,
+  type ShownNotification,
+} from "@newtab-todo/shared/push-payload";
 import {
   SSE_DATA_CHANGED,
   SSE_NOTIFICATION,
@@ -13,6 +17,7 @@ import { getStoredSession, notifyTabs } from "~/lib/ext";
 import { sendMenuShares, setupContextMenu } from "~/lib/context-menu";
 import { createUploadSender } from "~/lib/files/sender";
 import { retryWaitingNow } from "~/lib/files/store";
+import { withEarlierShown } from "~/lib/notification-group";
 import { prewarmPeriodically, prewarmSnapshot } from "~/lib/sync/prewarm-extension";
 
 // Changes arrive in bursts (a drag); save the lists once after the last of them
@@ -37,11 +42,12 @@ const schedulePrewarm = () => {
 
 // The add-on has no Web Push, so what the server notifies arrives on the event stream. As in
 // Chrome's extension, Settings offers no notification choices, so no kind is turned off.
-const notificationUrls = new Map<string, string>();
+const notificationsShown = new Map<string, ShownNotification>();
 const showNotification = async (payload: PushPayload) => {
-  const notification = toNotification(payload);
+  const incoming = toNotification(payload);
   // Firefox for Android has no notifications API
-  if (!notification || !browser.notifications) return;
+  if (!incoming || !browser.notifications) return;
+  const notification = withEarlierShown(incoming, [notificationsShown.get(incoming.tag)]);
   // Created again under the same id, a newer one about the same task replaces it
   const id = await browser.notifications.create(notification.tag, {
     type: "basic",
@@ -49,16 +55,16 @@ const showNotification = async (payload: PushPayload) => {
     title: notification.title,
     message: notification.body,
   });
-  notificationUrls.set(id, notification.url);
+  notificationsShown.set(id, notification);
 };
 // The context menu's notifications aren't in the map, so clicking one opens nothing
 browser.notifications?.onClicked.addListener((id) => {
-  const url = notificationUrls.get(id);
+  const url = notificationsShown.get(id)?.url;
   if (!url) return;
   void browser.notifications.clear(id);
   void browser.tabs.create({ url: browser.runtime.getURL(`index.html#${url}`) });
 });
-browser.notifications?.onClosed.addListener((id) => notificationUrls.delete(id));
+browser.notifications?.onClosed.addListener((id) => notificationsShown.delete(id));
 
 let stream: ReturnType<typeof openEventStream> | null = null;
 let connectAttempt = 0;

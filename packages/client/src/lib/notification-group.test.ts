@@ -1,7 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import type { ShownNotification } from "@newtab-todo/shared/push-payload";
 import { toNotification } from "@newtab-todo/shared/push-payload";
-import { addToGroup, withChangesShown, type Group } from "~/lib/notification-group";
+import { addToGroup, withEarlierShown, type Group } from "~/lib/notification-group";
 
 const completed = (title: string, id = "t1"): ShownNotification => ({
   title: "Chrys",
@@ -67,14 +67,34 @@ test("changes list what the notification they replace did, grouped or not", () =
   });
   const merged = 'Added "Milk" · edited "Bread"';
 
-  expect(withChangesShown(next, [{ url: "/", changes: first.changes }]).body).toBe(merged);
-  expect(withChangesShown(next, [{ group: after(completed("A"), first).group }]).body).toBe(merged);
-  expect(withChangesShown(next, [{ url: "/task/t9" }]).body).toBe(next.body);
+  expect(withEarlierShown(next, [{ url: "/", changes: first.changes }]).body).toBe(merged);
+  expect(withEarlierShown(next, [{ group: after(completed("A"), first).group }]).body).toBe(merged);
+  expect(withEarlierShown(next, [{ url: "/task/t9" }]).body).toBe(next.body);
 
   const theirs = listed({ type: "changes", changed: [{ ...bread, by: "Sam" }], more: 0 });
   const mine = listed({ type: "changes", changed: [bread], more: 0 });
-  expect(withChangesShown(mine, [{ url: "/", changes: theirs.changes }])).toMatchObject({
+  expect(withEarlierShown(mine, [{ url: "/", changes: theirs.changes }])).toMatchObject({
     title: "Ajot",
     body: 'Edited "Bread"',
+  });
+});
+
+test("a message quotes the ones before it on the same task, grouped or not", () => {
+  const message = (text: string, by = "Sam", taskId = "t1") =>
+    toNotification({ type: "message", taskId, taskTitle: "Passport", said: [{ by, text }] })!;
+  const first = message("Got the forms");
+  const next = message("Need your number");
+
+  expect(withEarlierShown(next, [{ url: first.url, thread: first.thread }])).toMatchObject({
+    title: "Sam · Passport",
+    body: "Got the forms\nNeed your number",
+  });
+  expect(withEarlierShown(next, [{ group: after(completed("A"), first).group }]).body).toBe(
+    "Got the forms\nNeed your number",
+  );
+  expect(withEarlierShown(message("Hi", "Sam", "t2"), [{ thread: first.thread }]).body).toBe("Hi");
+  expect(withEarlierShown(message("On it", "Chrys"), [{ thread: first.thread }])).toMatchObject({
+    title: "Passport",
+    body: "Sam: Got the forms\nChrys: On it",
   });
 });
