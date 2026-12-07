@@ -11,7 +11,15 @@ const prefetchedTaskDetail = loadTaskDetail();
 prefetchedTaskDetail.catch(() => {});
 const TaskDetail = lazy(() => prefetchedTaskDetail.catch(loadTaskDetail));
 
-export function TaskSheet({ taskId, page }: { taskId: string; page: "/" | "/search" }) {
+export function TaskSheet({
+  taskId,
+  page,
+  at,
+}: {
+  taskId: string;
+  page: "/" | "/search";
+  at?: "conversation";
+}) {
   const router = useRouter();
   const navigate = useNavigate();
   const { data: tasks, isLoading } = useTasks();
@@ -39,7 +47,7 @@ export function TaskSheet({ taskId, page }: { taskId: string; page: "/" | "/sear
 
   return (
     <Suspense>
-      <TaskDetail taskId={taskId} open onClose={close} onOpenTask={openTask} />
+      <TaskDetail taskId={taskId} at={at} open onClose={close} onOpenTask={openTask} />
     </Suspense>
   );
 }

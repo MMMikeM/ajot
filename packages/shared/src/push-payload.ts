@@ -19,6 +19,7 @@ export type PushPayload =
   | { type: "task-completed"; taskId: string; taskTitle: string; more: number; byUser: string }
   | { type: "category-shared"; categoryId: string; categoryName: string; fromUser: string }
   | { type: "contact-accepted"; contactName: string }
+  | MessagePayload
   | { type: "reminder-due"; taskId: string; taskTitle: string; dueDate: string }
   | {
       type: "overdue-digest";
@@ -26,6 +27,42 @@ export type PushPayload =
       // All of them, when a push only has room for some in tasks
       total?: number;
     };
+
+/** One message as a notification quotes it. */
+export type Said = { by: string; text: string };
+
+/** The messages written on a task since its notification was last seen, oldest first. */
+export type MessagePayload = { type: "message"; taskId: string; taskTitle: string; said: Said[] };
+
+/** As many as a notification shows, each short enough that a burst of them fits in a push. */
+export const MAX_SAID = 4;
+export const MAX_SAID_TEXT = 160;
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** On one line, cut between characters rather than through an emoji. */
+export const cutShort = (text: string, max: number) => {
+  const oneLine = text.trim().replace(/\s+/g, " ");
+  const characters = Array.from(graphemes.segment(oneLine), ({ segment }) => segment);
+  return characters.length > max ? `${characters.slice(0, max - 1).join("")}…` : oneLine;
+};
+
+export const mergeSaid = (earlier: Said[], later: Said[]) =>
+  [...earlier, ...later].slice(-MAX_SAID);
+
+/** One line per message; named in the title when one person wrote them all. */
+export const messageNotification = (thread: MessagePayload): ShownNotification => {
+  const writers = new Set(thread.said.map((said) => said.by));
+  const [only] = writers.size === 1 ? writers : [];
+  return {
+    title: only ? `${only} · ${thread.taskTitle}` : thread.taskTitle,
+    body: thread.said.map(({ by, text }) => (only ? text : `${by}: ${text}`)).join("\n"),
+    url: `/task/${thread.taskId}?at=conversation`,
+    // Its own tag, so an "Updated" about the same task can't replace a message not yet read
+    tag: `thread:${thread.taskId}`,
+    thread,
+  };
+};
 
 /** One thing a "changes" push is about. */
 export type ChangedItem = {
@@ -150,6 +187,7 @@ export const PUSH_TRIGGERS = [
   "updated",
   "completed",
   "contact-accepted",
+  "messages",
   "reminder",
   "overdue",
 ] as const;
@@ -169,6 +207,7 @@ export const NOTIFICATION_TRIGGERS: Record<
   "task-updated": "updated",
   "task-completed": "completed",
   "contact-accepted": "contact-accepted",
+  message: "messages",
   "reminder-due": "reminder",
   "overdue-digest": "overdue",
 };
@@ -187,6 +226,8 @@ export type ShownNotification = {
   tag: string;
   /** What a "changes" notification lists, for the next one to add to */
   changes?: ChangeSummary;
+  /** What a message notification quotes, for the next one about the task to add to */
+  thread?: MessagePayload;
 };
 
 export const toNotification = (payload: PushPayload): ShownNotification | null => {
@@ -247,6 +288,8 @@ export const toNotification = (payload: PushPayload): ShownNotification | null =
         url: "/people",
         tag: `contact:${payload.contactName}`,
       };
+    case "message":
+      return messageNotification(payload);
     case "reminder-due":
       return {
         title: "Reminder",

@@ -162,4 +162,15 @@ const DrawerClose = (props: ComponentProps<typeof DrawerPrimitive.Close>) => (
   <DrawerPrimitive.Close data-slot="drawer-close" {...props} />
 );
 
-export { Drawer, DrawerClose, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription };
+/** Whether the sheet has finished sliding in, and with it the focus and scroll its opening sets */
+const useSheetSettled = () => use(SheetContext).settled;
+
+export {
+  Drawer,
+  DrawerClose,
+  DrawerContent,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerDescription,
+  useSheetSettled,
+};

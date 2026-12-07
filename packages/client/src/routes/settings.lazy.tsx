@@ -51,6 +51,7 @@ const TRIGGER_LABELS: Record<PushTrigger, string> = {
   updated: "A task you share is updated",
   completed: "A task you share is done",
   "contact-accepted": "Someone accepts your invite",
+  messages: "Someone writes on a task you share",
   reminder: "A task is due",
   overdue: "You have overdue tasks, once a day",
 };
@@ -59,7 +60,7 @@ const TRIGGER_GROUPS: { label: string; triggers: PushTrigger[] }[] = [
   { label: "Changes", triggers: ["own-changes", "others-changes"] },
   {
     label: "From people",
-    triggers: ["shared", "assigned", "updated", "completed", "contact-accepted"],
+    triggers: ["messages", "shared", "assigned", "updated", "completed", "contact-accepted"],
   },
   { label: "Reminders", triggers: ["reminder", "overdue"] },
 ];

@@ -19,7 +19,7 @@ import { sendMenuShares, setupContextMenu } from "~/lib/context-menu";
 import { createUploadSender } from "~/lib/files/sender";
 import { retryWaitingNow } from "~/lib/files/store";
 import { prewarmPeriodically, prewarmSnapshot } from "~/lib/sync/prewarm-extension";
-import type { ReplacingOptions } from "~/lib/notification-group";
+import { withEarlierShown, type ReplacingOptions } from "~/lib/notification-group";
 
 declare let self: ServiceWorkerGlobalScope;
 
@@ -60,16 +60,21 @@ const queueReconcile = () => {
   return reconciling;
 };
 
-const showNotification = (payload: PushPayload) => {
-  const notification = toNotification(payload);
-  if (!notification) return Promise.resolve();
+const showNotification = async (payload: PushPayload) => {
+  const incoming = toNotification(payload);
+  if (!incoming) return;
+  const showing = await self.registration.getNotifications({ tag: incoming.tag });
+  const notification = withEarlierShown(
+    incoming,
+    showing.map((shown) => shown.data as unknown),
+  );
   // A newer one about the same task replaces it, and still alerts
   const options: ReplacingOptions = {
     body: notification.body,
     icon: ext.runtime.getURL("icons/icon-192.png"),
     tag: notification.tag,
     renotify: true,
-    data: { url: notification.url },
+    data: { url: notification.url, thread: notification.thread },
   };
   return self.registration.showNotification(notification.title, options);
 };

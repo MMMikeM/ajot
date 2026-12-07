@@ -1,7 +1,10 @@
 import {
   changesNotification,
   mergeChanges,
+  mergeSaid,
+  messageNotification,
   type ChangeSummary,
+  type MessagePayload,
   type ShownNotification,
 } from "@newtab-todo/shared/push-payload";
 
@@ -51,19 +54,33 @@ export const addToGroup = (open: Group | undefined, shown: ShownNotification) =>
   };
 };
 
-type ShownData = { changes?: ChangeSummary; group?: Group } | null | undefined;
+type ShownData =
+  | {
+      changes?: ChangeSummary;
+      thread?: MessagePayload;
+      group?: Group;
+    }
+  | null
+  | undefined;
+
+const entriesOf = (data: ShownData): ShownNotification[] =>
+  data?.group?.entries ?? (data ? [data as ShownNotification] : []);
 
 /**
- * A "changes" notification listing what the one already showing does too, since it replaces it.
- * `open` is the data of every notification showing, grouped or not.
+ * What replaces a notification showing, adding to what that one said: a "changes" lists what the
+ * one before did too, and a message quotes the ones before it on the same task. `open` is the
+ * data of every notification showing, grouped or not.
  */
-export const withChangesShown = (shown: ShownNotification, open: readonly unknown[]) => {
+export const withEarlierShown = (shown: ShownNotification, open: readonly unknown[]) => {
+  const earlier = (open as ShownData[]).flatMap(entriesOf);
+  if (shown.thread) {
+    const { taskId, said } = shown.thread;
+    const before = earlier.find((entry) => entry.thread?.taskId === taskId)?.thread;
+    return before
+      ? messageNotification({ ...shown.thread, said: mergeSaid(before.said, said) })
+      : shown;
+  }
   if (!shown.changes) return shown;
-  const earlier = (open as ShownData[])
-    .map(
-      (data) =>
-        data?.changes ?? data?.group?.entries.find((entry) => entry.tag === "changes")?.changes,
-    )
-    .find((changes) => changes !== undefined);
-  return earlier ? changesNotification(mergeChanges(earlier, shown.changes)) : shown;
+  const before = earlier.find((entry) => entry.changes)?.changes;
+  return before ? changesNotification(mergeChanges(before, shown.changes)) : shown;
 };

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "./fixtures";
-import { addTask, apiRequest, newId, now, shareTask } from "./helpers/api";
+import { addTask, apiRequest, newId, now, send, shareTask } from "./helpers/api";
 import { startsWith } from "./helpers/app";
 import { listenLive } from "./helpers/live";
 
@@ -97,6 +97,44 @@ test.describe("a conversation on a shared task", () => {
     await openDetail(page, task.title);
     await expect(conversation(page).getByText("Before you saw it")).toBeVisible();
     live.assertAllApplied();
+  });
+
+  test("its notification opens the task at the newest message", async ({
+    user1Auth: alice,
+    user2Auth: bob,
+    user2Page: page,
+  }) => {
+    const task = await addTask(alice.token, { title: unique("Long talk") });
+    await shareTask(alice.token, task.id, bob.username);
+    const start = Date.now() - 60 * 60_000;
+    for (let i = 1; i <= 30; i++) {
+      const at = new Date(start + i * 60_000).toISOString();
+      const message = { id: newId(), taskId: task.id, content: `Message ${i}`, createdAt: at };
+      await apiRequest("POST", "/api/messages", { ...message, updatedAt: at }, alice.token);
+    }
+
+    await page.goto(`/task/${task.id}?at=conversation`);
+    const thread = conversation(page);
+    await expect(thread.getByText("Message 30", { exact: true })).toBeInViewport();
+    await expect(thread.getByText("Message 1", { exact: true })).not.toBeInViewport();
+  });
+
+  test("sent again after a lost response, is the same message; someone else's id is refused", async ({
+    user1Auth: alice,
+    user2Auth: bob,
+  }) => {
+    const task = await addTask(alice.token, { title: unique("Retry") });
+    await shareTask(alice.token, task.id, bob.username);
+    const at = now();
+    const body = { id: newId(), taskId: task.id, content: "Once", createdAt: at, updatedAt: at };
+    const post = (token: string) => send("/api/messages", { method: "POST", body, token });
+
+    const [first, again] = [await post(alice.token), await post(alice.token)];
+    expect(first.status).toBe(200);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual(await first.json());
+    expect((await post(bob.token)).status).toBe(409);
+    expect((await messagesOf(alice.token)).filter((m) => m.id === body.id)).toHaveLength(1);
   });
 
   test("isn't offered on a task no one else can see", async ({ user1Auth: alice, user1Page }) => {

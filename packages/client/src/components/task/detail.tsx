@@ -74,11 +74,13 @@ const quietField = "border-transparent focus-visible:border-hint";
 
 function TaskDetail({
   taskId,
+  at,
   open,
   onClose,
   onOpenTask,
 }: {
   taskId: string | null;
+  at?: "conversation";
   open: boolean;
   onClose: () => void;
   onOpenTask: (taskId: string) => void;
@@ -118,6 +120,7 @@ function TaskDetail({
           // From the live collection, not task.subtasks: that embedded copy only refreshes
           // on a server refetch
           subtasks={(allTasks ?? []).filter((t) => t.parentId === task.id)}
+          at={at}
           onClose={onClose}
           onOpenTask={onOpenTask}
         />
@@ -130,12 +133,14 @@ const TaskDetailContent = ({
   task,
   parent,
   subtasks,
+  at,
   onClose,
   onOpenTask,
 }: {
   task: Task;
   parent?: Task;
   subtasks: Task[];
+  at?: "conversation";
   onClose: () => void;
   onOpenTask: (taskId: string) => void;
 }) => {
@@ -346,7 +351,7 @@ const TaskDetailContent = ({
         />
 
         {isTopLevel ? (
-          <Thread task={task} people={threadPeople} />
+          <Thread task={task} people={threadPeople} openAtEnd={at === "conversation"} />
         ) : (
           parent &&
           threadPeople.others.length > 0 && (

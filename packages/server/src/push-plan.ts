@@ -2,9 +2,11 @@ import type { SendPushOptions } from "@mmmike/web-push/send";
 import {
   MAX_CHANGED_NAME,
   mergeChanges,
+  mergeSaid,
   NOTIFICATION_TRIGGERS,
   type ChangedItem,
   type ChangeSummary,
+  type MessagePayload,
   type ModelName,
   type MutationEvent,
   type PushMessage,
@@ -88,6 +90,33 @@ export type PushBatch = {
   notifications: NotificationPayload[];
 };
 
+/** A burst of messages on one task goes as one notification, quoting each. */
+const oneEachThread = (notifications: NotificationPayload[]) => {
+  const threads = new Map<string, MessagePayload>();
+  const others: NotificationPayload[] = [];
+  for (const notification of notifications) {
+    if (notification.type !== "message") {
+      others.push(notification);
+      continue;
+    }
+    const earlier = threads.get(notification.taskId);
+    threads.set(
+      notification.taskId,
+      earlier
+        ? { ...notification, said: mergeSaid(earlier.said, notification.said) }
+        : notification,
+    );
+  }
+  return [...others, ...threads.values()];
+};
+
+/** Which switch in Settings silences the quiet notification for a change. */
+const triggerOf = (userId: string, { event, source }: Change): PushTrigger => {
+  if (source.userId === userId) return "own-changes";
+  // Its own notification tells of a message, so one turned off isn't told of again here
+  return event.model === "messages" ? "messages" : "others-changes";
+};
+
 type Recipient = {
   userId: string;
   deviceId: string | null;
@@ -129,8 +158,10 @@ export const planPushes = <S extends Recipient>(
   for (const sub of subs) {
     const { muted, urgent } = preferencesOf(sub, preferences);
     const urgency = urgent ? "high" : "normal";
-    const notifications = batch.notifications.filter(
-      (notification) => !muted.includes(NOTIFICATION_TRIGGERS[notification.type]),
+    const notifications = oneEachThread(
+      batch.notifications.filter(
+        (notification) => !muted.includes(NOTIFICATION_TRIGGERS[notification.type]),
+      ),
     );
     for (const notification of notifications) add(sub, notification, { urgency });
     if (notifications.length > 0 || batch.changes.length === 0) continue;
@@ -143,9 +174,8 @@ export const planPushes = <S extends Recipient>(
     // nothing, which is the silent push Chrome and Safari punish
     if (sub.deviceId === null) continue;
     const heard = batch.changes.filter(
-      ({ source }) =>
-        source.deviceId !== sub.deviceId &&
-        !muted.includes(source.userId === userId ? "own-changes" : "others-changes"),
+      (change) =>
+        change.source.deviceId !== sub.deviceId && !muted.includes(triggerOf(userId, change)),
     );
     // A device that was offline only needs the latest one
     if (heard.length > 0)
