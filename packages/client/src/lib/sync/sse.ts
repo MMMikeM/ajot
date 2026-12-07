@@ -8,6 +8,7 @@ import {
   notesCollection,
   contactsCollection,
   attachmentsCollection,
+  messagesCollection,
 } from "~/lib/db/collections";
 import { refreshPushSubscription, registerPushIfAllowed } from "~/lib/sync/push";
 import { createBackoff } from "~/lib/sync/backoff";
@@ -74,6 +75,7 @@ const collectionMap = {
   notes: notesCollection,
   contacts: contactsCollection,
   attachments: attachmentsCollection,
+  messages: messagesCollection,
 } as const;
 
 const isSynced = (model: ModelName): model is keyof typeof collectionMap => model in collectionMap;

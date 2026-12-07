@@ -221,6 +221,33 @@ export const notes = sqliteTable(
   ],
 );
 
+export const messages = sqliteTable(
+  "messages",
+  {
+    id: pk(),
+    taskId: string("task_id"),
+    userId: fk("user_id", () => users.id, { onDelete: "cascade" }),
+    content: string("content"),
+    editedAt: nullableString("edited_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    // Only for message_on_top_level_task, never sent
+    onTopLevel: integer("on_top_level").generatedAlwaysAs(sql`1`, { mode: "virtual" }),
+  },
+  (t) => [
+    // A subtask has no people of its own, so its conversation is its parent's
+    foreignKey({
+      name: "message_on_top_level_task",
+      columns: [t.taskId, t.onTopLevel],
+      foreignColumns: [tasks.id, tasks.topLevel],
+    }).onDelete("cascade"),
+    atMost("message_content_length", t.content, MAX_TEXT),
+    check("message_says_something", sql`trim(${t.content}) <> ''`),
+    index("messages_task_idx").on(t.taskId),
+    index("messages_user_idx").on(t.userId),
+  ],
+);
+
 export const attachments = sqliteTable(
   "attachments",
   {
@@ -425,6 +452,7 @@ export const relations = defineRelations(
     tasks,
     users,
     notes,
+    messages,
     attachments,
     categories,
     pushSubscriptions,
@@ -489,6 +517,7 @@ export const relations = defineRelations(
       }),
       subtasks: r.many.tasks(),
       notes: r.many.notes(),
+      messages: r.many.messages(),
       attachments: r.many.attachments(),
       shares: r.many.taskShares(),
     },
@@ -516,6 +545,18 @@ export const relations = defineRelations(
       }),
       task: r.one.tasks({
         from: r.attachments.taskId,
+        to: r.tasks.id,
+        optional: false,
+      }),
+    },
+    messages: {
+      user: r.one.users({
+        from: r.messages.userId,
+        to: r.users.id,
+        optional: false,
+      }),
+      task: r.one.tasks({
+        from: r.messages.taskId,
         to: r.tasks.id,
         optional: false,
       }),

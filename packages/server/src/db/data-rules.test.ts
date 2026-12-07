@@ -57,6 +57,16 @@ describe("the constraints", async () => {
       /FOREIGN KEY constraint failed/,
     ],
     [
+      "a message on a subtask",
+      "INSERT INTO messages (id, task_id, user_id, content) VALUES ('m', 'sub', 'bob', 'Hi')",
+      /FOREIGN KEY constraint failed/,
+    ],
+    [
+      "a message with nothing in it",
+      "INSERT INTO messages (id, task_id, user_id, content) VALUES ('m', 'top', 'bob', '  ')",
+      /CHECK constraint failed: message_says_something/,
+    ],
+    [
       "a task with subtasks becoming one",
       "UPDATE tasks SET parent_id = 'other' WHERE id = 'top'",
       /FOREIGN KEY constraint failed/,
@@ -79,8 +89,10 @@ describe("the constraints", async () => {
         VALUES ('photo', 'top', 'bob', 'photo.jpg', 'image/jpeg', 104857600);
       UPDATE attachments SET uploaded_at = '2026-10-01' WHERE id = 'photo';
       UPDATE attachments SET deleted_at = '2026-10-02' WHERE id = 'photo';
-      UPDATE attachments SET purged_at = '2026-11-01' WHERE id = 'photo'`);
+      UPDATE attachments SET purged_at = '2026-11-01' WHERE id = 'photo';
+      INSERT INTO messages (id, task_id, user_id, content) VALUES ('hi', 'top', 'bob', 'Hi')`);
     expect(ids(sqlite, "SELECT id FROM attachments")).toEqual(["photo"]);
+    expect(ids(sqlite, "SELECT id FROM messages")).toEqual(["hi"]);
     expect(ids(sqlite, "SELECT id FROM notification_queue ORDER BY id")).toEqual([
       "bobs",
       "digest",

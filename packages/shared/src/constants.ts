@@ -26,7 +26,14 @@ export const MSG_SYNC_ALL = "SYNC_ALL";
 /** A page asks the PWA's worker which build it is; the worker answers with the same type. */
 export const MSG_BUILD_VERSION = "BUILD_VERSION";
 
-export const MODEL_NAMES = ["tasks", "categories", "notes", "contacts", "attachments"] as const;
+export const MODEL_NAMES = [
+  "tasks",
+  "categories",
+  "notes",
+  "contacts",
+  "attachments",
+  "messages",
+] as const;
 export type ModelName = (typeof MODEL_NAMES)[number];
 
 export const CATEGORY_TASK_ACTIONS = ["uncategorise", "delete"] as const;

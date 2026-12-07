@@ -83,6 +83,7 @@ const UNNAMED: Record<ModelName, [one: string, many: string]> = {
   notes: ["a note", "notes"],
   contacts: ["a contact", "contacts"],
   attachments: ["a file", "files"],
+  messages: ["a message", "messages"],
 };
 
 const SHOWN_NAMES = 2;
