@@ -50,6 +50,7 @@ const NAME_FIELDS: Partial<Record<ModelName, string>> = {
   notes: "title",
   categories: "name",
   attachments: "name",
+  messages: "content",
 };
 
 const nameOf = ({ model, data }: Change["event"]) => {

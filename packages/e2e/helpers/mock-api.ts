@@ -158,7 +158,14 @@ export const mockData = () => {
     contactUser: { ...u, avatarUrl: null },
   }));
 
-  return { tasks, categories, contacts, notes: [] as unknown[], attachments: [] as unknown[] };
+  return {
+    tasks,
+    categories,
+    contacts,
+    notes: [] as unknown[],
+    attachments: [] as unknown[],
+    messages: [] as unknown[],
+  };
 };
 
 type MockData = ReturnType<typeof mockData>;
@@ -234,6 +241,7 @@ export const mockApi = async (
     "/api/contacts": data.contacts,
     "/api/notes": data.notes,
     "/api/attachments": data.attachments,
+    "/api/messages": data.messages,
     "/api/mcp/tokens": [],
     "/api/config": {
       vapidPublicKey: "",

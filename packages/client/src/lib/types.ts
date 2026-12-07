@@ -3,12 +3,14 @@ import type { CategoryWithCollaborators } from "@newtab-todo/server/db/category.
 import type { NoteSelect } from "@newtab-todo/server/db/note.repo";
 import type { ContactWithUser } from "@newtab-todo/server/db/contact.repo";
 import type { Attachment as AttachmentRow } from "@newtab-todo/server/db/attachment.repo";
+import type { Message as MessageRow } from "@newtab-todo/server/db/message.repo";
 
 export type Task = TaskWithRelations;
 export type Category = CategoryWithCollaborators;
 export type Note = NoteSelect;
 export type Contact = ContactWithUser;
 export type Attachment = AttachmentRow;
+export type Message = MessageRow;
 
 /** Someone a task can be shared with as it's added: one of your contacts. */
 export type Taggable = { id: string; name: string; username: string };

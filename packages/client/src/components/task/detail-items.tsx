@@ -84,7 +84,7 @@ const AddLine = ({
 };
 
 /** Escape cancels only the edit, leaving the sheet open. */
-const useInlineEdit = (value: string, save: (value: string) => void) => {
+export const useInlineEdit = (value: string, save: (value: string) => void) => {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const cancelled = useRef(false);
@@ -117,7 +117,7 @@ const useInlineEdit = (value: string, save: (value: string) => void) => {
 // touch:py-1.5 centres the first line on the h-9 touch buttons
 const itemTextClass = cn("min-w-0 flex-1 py-1 touch:py-1.5", rowText);
 
-const EditTrigger = ({ className, ...props }: Omit<ComponentProps<"button">, "type">) => (
+export const EditTrigger = ({ className, ...props }: Omit<ComponentProps<"button">, "type">) => (
   <button
     type="button"
     dir="auto"
@@ -308,9 +308,18 @@ const NoteItem = ({ note }: { note: Note }) => {
   );
 };
 
-export const Notes = ({ taskId, notes }: { taskId: string; notes: Note[] }) => (
+/** `onlyYou` on a task others see, beside a conversation they all read */
+export const Notes = ({
+  taskId,
+  notes,
+  onlyYou,
+}: {
+  taskId: string;
+  notes: Note[];
+  onlyYou: boolean;
+}) => (
   <fieldset aria-label="Notes" className="flex min-w-0 flex-col">
-    {notes.length > 0 && <SectionHeading>Notes</SectionHeading>}
+    {notes.length > 0 && <SectionHeading>{onlyYou ? "Notes · only you" : "Notes"}</SectionHeading>}
     {notes.map((note) => (
       <NoteItem key={note.id} note={note} />
     ))}

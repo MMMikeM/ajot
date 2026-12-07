@@ -5,6 +5,7 @@ import {
   notesCollection,
   contactsCollection,
   attachmentsCollection,
+  messagesCollection,
 } from "~/lib/db/collections";
 import {
   createOfflineTransaction,
@@ -16,7 +17,7 @@ import {
 } from "~/lib/db/offline";
 import { getCurrentUserId } from "~/lib/auth/current-user";
 import type { CategoryTaskAction } from "~/lib/constants";
-import type { Attachment, Task, Category, Note } from "~/lib/types";
+import type { Attachment, Task, Category, Message, Note } from "~/lib/types";
 import type { Placement } from "~/lib/effective-category";
 import { now } from "~/lib/utils";
 import { MAX_TASK_IDS, MAX_TITLE, cutTo } from "@newtab-todo/shared/field-limits";
@@ -27,6 +28,7 @@ export const useCategories = () => useLiveQuery(categoriesCollection);
 export const useNotes = () => useLiveQuery(notesCollection);
 export const useContacts = () => useLiveQuery(contactsCollection);
 export const useAttachmentRows = () => useLiveQuery(attachmentsCollection);
+export const useMessages = () => useLiveQuery(messagesCollection);
 
 export const updateTask = (id: string, fields: Partial<Task>) => {
   console.log(`[mutation] updateTask id=${id}`, fields);
@@ -252,6 +254,52 @@ export const deleteNote = (id: string) => {
     if (!deleted) return;
     const restore = createOfflineTransaction({ mutationFnName: "syncNotes" });
     restore.mutate(() => notesCollection.insert(noteRow(deleted)));
+  };
+};
+
+/**
+ * Saved here at once and sent when it can be. Returns the transaction, whose `when("settled")`
+ * rejects with the server's reason if it refuses, as when the task was unshared meanwhile.
+ */
+export const addMessage = (
+  fields: Pick<Message, "taskId" | "content" | "user">,
+  createdAt: string = now(),
+  id: string = crypto.randomUUID(),
+) => {
+  console.log(`[mutation] addMessage id=${id} task=${fields.taskId}`);
+  const tx = createOfflineTransaction({ mutationFnName: "syncMessages" });
+  return tx.mutate(() =>
+    messagesCollection.insert({
+      ...fields,
+      id,
+      userId: fields.user.id,
+      editedAt: null,
+      createdAt,
+      updatedAt: now(),
+    }),
+  );
+};
+
+export const editMessage = (id: string, content: string) => {
+  console.log(`[mutation] editMessage id=${id}`);
+  const tx = createOfflineTransaction({ mutationFnName: "syncMessages" });
+  return tx.mutate(() =>
+    messagesCollection.update(id, (draft) =>
+      Object.assign(draft, { content, editedAt: now(), updatedAt: now() }),
+    ),
+  );
+};
+
+/** Returns an undo that puts the message back where it was in the conversation. */
+export const deleteMessage = (id: string) => {
+  console.log(`[mutation] deleteMessage id=${id}`);
+  const deleted = messagesCollection.get(id);
+  const tx = createOfflineTransaction({ mutationFnName: "syncMessages" });
+  tx.mutate(() => messagesCollection.delete(id));
+  return () => {
+    if (!deleted) return;
+    const { taskId, content, user, createdAt } = deleted;
+    addMessage({ taskId, content, user }, createdAt, id);
   };
 };
 

@@ -10,6 +10,7 @@ const goneMessages = {
   task: "That task no longer exists.",
   category: "That list no longer exists.",
   note: "That note no longer exists.",
+  message: "That message no longer exists.",
   attachment: "That file no longer exists.",
   user: "That account no longer exists.",
   contact: "They're no longer one of your contacts.",

@@ -8,6 +8,7 @@ import {
   notesCollection,
   contactsCollection,
   attachmentsCollection,
+  messagesCollection,
 } from "~/lib/db/collections";
 import { client } from "~/lib/api";
 import { getAuthToken, subscribeAuthToken } from "~/lib/auth/token";
@@ -134,6 +135,12 @@ const syncCategory = syncMutation("categories", client.api.categories, categorie
   "collaborators",
 ]);
 const syncNote = syncMutation("notes", client.api.notes, notesCollection);
+// The server takes the writer from the session and stamps the rest
+const syncMessage = syncMutation("messages", client.api.messages, messagesCollection, [
+  "userId",
+  "user",
+  "editedAt",
+]);
 
 export type TaskDeleteMetadata = { taskIds: string[] };
 // An outbox saved by an older version can hold a single delete
@@ -318,11 +325,13 @@ export const offline = new SharedOutboxExecutor({
     notes: notesCollection,
     contacts: contactsCollection,
     attachments: attachmentsCollection,
+    messages: messagesCollection,
   },
   mutationFns: {
     syncTasks: syncEach(syncTask),
     syncCategories: syncEach(syncCategory),
     syncNotes: syncEach(syncNote),
+    syncMessages: syncEach(syncMessage),
     deleteTask: deleteTaskWithSubtasks,
     restoreTasks: restoreTasksAndNotes,
     fileShare,
@@ -355,4 +364,5 @@ subscribeAuthToken(() => {
   notesCollection.utils.refetch().catch(console.error);
   contactsCollection.utils.refetch().catch(console.error);
   attachmentsCollection.utils.refetch().catch(console.error);
+  messagesCollection.utils.refetch().catch(console.error);
 });

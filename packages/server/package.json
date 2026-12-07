@@ -11,7 +11,8 @@
     "./db/category.repo": "./src/db/category.repo.ts",
     "./db/note.repo": "./src/db/note.repo.ts",
     "./db/contact.repo": "./src/db/contact.repo.ts",
-    "./db/attachment.repo": "./src/db/attachment.repo.ts"
+    "./db/attachment.repo": "./src/db/attachment.repo.ts",
+    "./db/message.repo": "./src/db/message.repo.ts"
   },
   "scripts": {
     "build": "vp pack",

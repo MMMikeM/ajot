@@ -31,6 +31,12 @@ import { useTaskActions } from "~/components/task/use-actions";
 import { AddRow, DetailRow, ItemRow, lineButton } from "~/components/task/detail-row";
 import { Notes, Subtasks } from "~/components/task/detail-items";
 import { Attachments } from "~/components/task/detail-attachments";
+import {
+  Composer,
+  ParentThreadLink,
+  Thread,
+  type ThreadPeople,
+} from "~/components/task/detail-thread";
 import { useAttachmentsConfig } from "~/lib/attachments/config";
 import { useAttachFromPasteAndDrop } from "~/lib/hooks/use-attach-from-paste-and-drop";
 import {
@@ -150,184 +156,206 @@ const TaskDetailContent = ({
   const ownerName = ownerNameOf(task, people);
   const held = holders(task, lists, parent);
   const canEdit = canEditTask(held, userId);
+  const root = parent ?? task;
+  const rootOwnerName = parent ? ownerNameOf(parent, people) : ownerName;
+  const threadPeople: ThreadPeople = {
+    others: [
+      ...(rootOwnerName ? [{ id: root.userId, name: rootOwnerName }] : []),
+      ...sharing.others,
+    ].filter((person) => person.id !== userId),
+    listName: sharing.sharedList?.name,
+  };
   const attachments = useAttachmentsConfig();
   const dragging = useAttachFromPasteAndDrop(task.id, canEdit ? attachments?.maxBytes : undefined);
 
   return (
-    <div className="relative mx-auto flex w-full max-w-2xl flex-col gap-3 px-6 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))] touch:gap-2 touch:px-5">
-      {dragging && (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-2 z-10 flex justify-center rounded-xl border-2 border-dashed border-primary/50 bg-popover/90"
-        >
-          {/* Sticky, so on a long task it stays in the part of the sheet on screen */}
-          <span className="sticky top-1/2 h-fit text-sm font-medium text-primary">
-            Drop to attach
-          </span>
-        </div>
-      )}
-      <div className="flex flex-col">
-        <div className="flex items-center gap-3">
-          {isTopLevel ? (
-            <ListChip filing={filing} />
-          ) : (
-            <ParentCrumb parent={parent} onOpen={onOpenTask} />
-          )}
-          {canDeleteTask(held, userId) && (
-            <Button
-              variant="subtle"
-              intent="destructive"
-              size="default"
-              icon
-              bleed="end"
-              aria-label={isTopLevel ? "Delete task" : "Delete subtask"}
-              title={isTopLevel ? "Delete task" : "Delete subtask"}
-              onClick={() => {
-                handleDelete(task);
-                onClose();
-              }}
-              className="ml-auto"
-            >
-              <Trash2 className="touch:size-4.5" />
-            </Button>
-          )}
-        </div>
-
-        {/* A textarea so long titles wrap; Enter commits like a single-line field */}
-        <div className="flex items-start gap-3">
-          <Checkbox
-            checked={isDone}
-            readOnly={!canEdit}
-            onCheckedChange={() => handleToggle(task)}
-            aria-label="Mark done"
-            className={cn(
-              "mt-3 touch:mt-2.75 touch:size-4.5 touch:after:-inset-y-3.5 touch:after:-right-3 touch:after:-left-4",
-              canEdit && isReadyToTick(task, subtasks) && "border-primary",
+    <>
+      <div className="relative mx-auto flex w-full max-w-2xl flex-col gap-3 px-6 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))] touch:gap-2 touch:px-5">
+        {dragging && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-2 z-10 flex justify-center rounded-xl border-2 border-dashed border-primary/50 bg-popover/90"
+          >
+            {/* Sticky, so on a long task it stays in the part of the sheet on screen */}
+            <span className="sticky top-1/2 h-fit text-sm font-medium text-primary">
+              Drop to attach
+            </span>
+          </div>
+        )}
+        <div className="flex flex-col">
+          <div className="flex items-center gap-3">
+            {isTopLevel ? (
+              <ListChip filing={filing} />
+            ) : (
+              <ParentCrumb parent={parent} onOpen={onOpenTask} />
             )}
-          />
-          {/* Bare control + aria-label: a raw <textarea> doesn't register with Base UI's
-              Field, so a FieldLabel wouldn't be associated with it */}
-          <div className="flex min-w-0 flex-1 flex-col">
-            <Textarea
-              ref={autoGrow}
-              aria-label="Title"
+            {canDeleteTask(held, userId) && (
+              <Button
+                variant="subtle"
+                intent="destructive"
+                size="default"
+                icon
+                bleed="end"
+                aria-label={isTopLevel ? "Delete task" : "Delete subtask"}
+                title={isTopLevel ? "Delete task" : "Delete subtask"}
+                onClick={() => {
+                  handleDelete(task);
+                  onClose();
+                }}
+                className="ml-auto"
+              >
+                <Trash2 className="touch:size-4.5" />
+              </Button>
+            )}
+          </div>
+
+          {/* A textarea so long titles wrap; Enter commits like a single-line field */}
+          <div className="flex items-start gap-3">
+            <Checkbox
+              checked={isDone}
               readOnly={!canEdit}
-              rows={1}
-              maxLength={MAX_TITLE}
-              enterKeyHint="done"
-              value={title.text}
-              onChange={(e) => {
-                title.setText(e.target.value.replace(/\n/g, " "));
-                autoGrow(e.target);
-              }}
-              onFocus={title.onFocus}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  e.currentTarget.blur();
-                }
-              }}
-              onBlur={() =>
-                title.onBlur((text) => {
-                  const trimmed = text.trim();
-                  if (trimmed && trimmed !== task.title) updateTask(task.id, { title: trimmed });
-                })
-              }
+              onCheckedChange={() => handleToggle(task)}
+              aria-label="Mark done"
               className={cn(
-                "py-2 text-lg leading-snug font-semibold md:text-lg",
-                quietField,
-                isDone && "text-muted-foreground line-through",
+                "mt-3 touch:mt-2.75 touch:size-4.5 touch:after:-inset-y-3.5 touch:after:-right-3 touch:after:-left-4",
+                canEdit && isReadyToTick(task, subtasks) && "border-primary",
               )}
             />
-            {!sharing.isOwner && ownerName && (
-              <p className="text-sm text-hint">
-                <span dir="auto">{ownerName}</span>’s task
-              </p>
+            {/* Bare control + aria-label: a raw <textarea> doesn't register with Base UI's
+              Field, so a FieldLabel wouldn't be associated with it */}
+            <div className="flex min-w-0 flex-1 flex-col">
+              <Textarea
+                ref={autoGrow}
+                aria-label="Title"
+                readOnly={!canEdit}
+                rows={1}
+                maxLength={MAX_TITLE}
+                enterKeyHint="done"
+                value={title.text}
+                onChange={(e) => {
+                  title.setText(e.target.value.replace(/\n/g, " "));
+                  autoGrow(e.target);
+                }}
+                onFocus={title.onFocus}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
+                }}
+                onBlur={() =>
+                  title.onBlur((text) => {
+                    const trimmed = text.trim();
+                    if (trimmed && trimmed !== task.title) updateTask(task.id, { title: trimmed });
+                  })
+                }
+                className={cn(
+                  "py-2 text-lg leading-snug font-semibold md:text-lg",
+                  quietField,
+                  isDone && "text-muted-foreground line-through",
+                )}
+              />
+              {!sharing.isOwner && ownerName && (
+                <p className="text-sm text-hint">
+                  <span dir="auto">{ownerName}</span>’s task
+                </p>
+              )}
+              {sharing.isOwner && task.sentBy && (
+                <p className="text-sm text-hint">
+                  Sent by <span dir="auto">{task.sentBy.name}</span>
+                </p>
+              )}
+            </div>
+          </div>
+
+          {(canEdit || !!task.description) && (
+            <DetailRow>
+              <Textarea
+                ref={autoGrow}
+                aria-label="Details"
+                value={description.text}
+                maxLength={MAX_TEXT}
+                readOnly={!canEdit}
+                onChange={(e) => {
+                  description.setText(e.target.value);
+                  autoGrow(e.target);
+                }}
+                onFocus={description.onFocus}
+                onBlur={() =>
+                  description.onBlur((text) => {
+                    const val = text.trim() || null;
+                    if (val !== (task.description ?? null))
+                      updateTask(task.id, { description: val });
+                  })
+                }
+                placeholder="Add details"
+                rows={1}
+                className={cn("py-1.5 text-muted-foreground", quietField)}
+              />
+            </DetailRow>
+          )}
+          <LinkRows text={description.text} />
+
+          {/* Hidden native picker: the browser supplies the date UI. Absolute, so it takes no
+            gap in the column; the picker opens where it sits, by the date line. */}
+          <input
+            ref={dateRef}
+            type="datetime-local"
+            step="1800"
+            value={task.dueDate ?? ""}
+            tabIndex={-1}
+            aria-hidden
+            onChange={(e) => updateTask(task.id, { dueDate: e.target.value || null })}
+            className="invisible absolute size-0"
+          />
+
+          <div className="flex flex-col empty:hidden">
+            {task.dueDate ? (
+              <DueDateRow
+                dueDate={task.dueDate}
+                canEdit={canEdit}
+                onPick={() => dateRef.current?.showPicker()}
+                onClear={() => updateTask(task.id, { dueDate: null })}
+              />
+            ) : (
+              canEdit && (
+                <AddRow icon={<CalendarDays />} onClick={() => dateRef.current?.showPicker()}>
+                  Add a date
+                </AddRow>
+              )
             )}
-            {sharing.isOwner && task.sentBy && (
-              <p className="text-sm text-hint">
-                Sent by <span dir="auto">{task.sentBy.name}</span>
-              </p>
+            {isTopLevel ? (
+              <SharingField task={task} sharing={sharing} />
+            ) : (
+              parent && <SubtaskSharing parent={parent} sharing={sharing} people={people} />
             )}
+            <AssigneeField task={task} sharing={sharing} />
           </div>
         </div>
 
-        {(canEdit || !!task.description) && (
-          <DetailRow>
-            <Textarea
-              ref={autoGrow}
-              aria-label="Details"
-              value={description.text}
-              maxLength={MAX_TEXT}
-              readOnly={!canEdit}
-              onChange={(e) => {
-                description.setText(e.target.value);
-                autoGrow(e.target);
-              }}
-              onFocus={description.onFocus}
-              onBlur={() =>
-                description.onBlur((text) => {
-                  const val = text.trim() || null;
-                  if (val !== (task.description ?? null)) updateTask(task.id, { description: val });
-                })
-              }
-              placeholder="Add details"
-              rows={1}
-              className={cn("py-1.5 text-muted-foreground", quietField)}
-            />
-          </DetailRow>
+        {isTopLevel && (
+          <Subtasks task={task} subtasks={subtasks} canAdd={canEdit} onToggle={handleToggle} />
         )}
-        <LinkRows text={description.text} />
 
-        {/* Hidden native picker: the browser supplies the date UI. Absolute, so it takes no
-            gap in the column; the picker opens where it sits, by the date line. */}
-        <input
-          ref={dateRef}
-          type="datetime-local"
-          step="1800"
-          value={task.dueDate ?? ""}
-          tabIndex={-1}
-          aria-hidden
-          onChange={(e) => updateTask(task.id, { dueDate: e.target.value || null })}
-          className="invisible absolute size-0"
+        <Notes taskId={task.id} notes={notes} onlyYou={threadPeople.others.length > 0} />
+
+        <Attachments
+          taskId={task.id}
+          canAttach={canEdit}
+          grant={grants(held).find((grant) => grant.userId === userId)}
         />
 
-        <div className="flex flex-col empty:hidden">
-          {task.dueDate ? (
-            <DueDateRow
-              dueDate={task.dueDate}
-              canEdit={canEdit}
-              onPick={() => dateRef.current?.showPicker()}
-              onClear={() => updateTask(task.id, { dueDate: null })}
-            />
-          ) : (
-            canEdit && (
-              <AddRow icon={<CalendarDays />} onClick={() => dateRef.current?.showPicker()}>
-                Add a date
-              </AddRow>
-            )
-          )}
-          {isTopLevel ? (
-            <SharingField task={task} sharing={sharing} />
-          ) : (
-            parent && <SubtaskSharing parent={parent} sharing={sharing} people={people} />
-          )}
-          <AssigneeField task={task} sharing={sharing} />
-        </div>
+        {isTopLevel ? (
+          <Thread task={task} people={threadPeople} />
+        ) : (
+          parent &&
+          threadPeople.others.length > 0 && (
+            <ParentThreadLink parent={parent} onOpen={() => onOpenTask(parent.id)} />
+          )
+        )}
       </div>
-
-      {isTopLevel && (
-        <Subtasks task={task} subtasks={subtasks} canAdd={canEdit} onToggle={handleToggle} />
-      )}
-
-      <Notes taskId={task.id} notes={notes} />
-
-      <Attachments
-        taskId={task.id}
-        canAttach={canEdit}
-        grant={grants(held).find((grant) => grant.userId === userId)}
-      />
-    </div>
+      {isTopLevel && <Composer task={task} people={threadPeople} />}
+    </>
   );
 };
 
