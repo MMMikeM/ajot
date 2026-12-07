@@ -12,4 +12,5 @@ export const listRoutes = ({ api }: ApiClient) =>
     contacts: () => api.contacts.$get(),
     attachments: () => api.attachments.$get(),
     messages: () => api.messages.$get(),
+    threadReads: () => api["thread-reads"].$get(),
   }) satisfies Record<ListKey, () => Promise<Reply>>;

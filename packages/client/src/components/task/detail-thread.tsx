@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, CornerUpLeft, Trash2 } from "lucide-react";
 import type { Message, Task } from "~/lib/types";
-import { addMessage, deleteMessage, editMessage, useMessages } from "~/lib/db/hooks";
+import {
+  addMessage,
+  deleteMessage,
+  editMessage,
+  markThreadRead,
+  useMessages,
+} from "~/lib/db/hooks";
 import { useCurrentUser } from "~/lib/auth/current-user";
 import { Textarea } from "~/components/ui/field";
 import { Button } from "~/components/ui/button";
@@ -199,6 +205,20 @@ export const Thread = ({
   const count = messages.length;
   const lastIsMine = messages.at(-1)?.userId === me?.id;
   useEffect(() => closeThreadShown(task.id), [task.id, count]);
+
+  // Read once it's on screen; a sheet left open in a hidden tab reads nothing new
+  const seenUpTo = messages
+    .filter((message) => !isSending(message))
+    .reduce((latest, message) => (message.receivedAt > latest ? message.receivedAt : latest), "");
+  useEffect(() => {
+    if (!seenUpTo) return;
+    const read = () => {
+      if (document.visibilityState === "visible") markThreadRead(task.id, seenUpTo);
+    };
+    read();
+    document.addEventListener("visibilitychange", read);
+    return () => document.removeEventListener("visibilitychange", read);
+  }, [task.id, seenUpTo]);
 
   // What you've just sent comes into view above the composer, as in any chat
   useEffect(() => {

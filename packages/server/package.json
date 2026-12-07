@@ -12,7 +12,8 @@
     "./db/note.repo": "./src/db/note.repo.ts",
     "./db/contact.repo": "./src/db/contact.repo.ts",
     "./db/attachment.repo": "./src/db/attachment.repo.ts",
-    "./db/message.repo": "./src/db/message.repo.ts"
+    "./db/message.repo": "./src/db/message.repo.ts",
+    "./db/thread-read.repo": "./src/db/thread-read.repo.ts"
   },
   "scripts": {
     "build": "vp pack",

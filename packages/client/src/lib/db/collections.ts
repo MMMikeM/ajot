@@ -5,7 +5,7 @@ import { client } from "~/lib/api";
 import { ApiError } from "~/lib/api-client";
 import { listRoutes } from "~/lib/list-routes";
 import { getAuthToken } from "~/lib/auth/token";
-import type { Attachment, Task, Category, Contact, Message, Note } from "~/lib/types";
+import type { Attachment, Task, Category, Contact, Message, Note, ThreadRead } from "~/lib/types";
 import { getBuildTarget } from "../build-target";
 import { markStartup } from "~/lib/startup-timing";
 import { restoreSnapshot } from "~/lib/db/snapshot";
@@ -46,6 +46,7 @@ async function makeCollections() {
       contactsCollection: null,
       attachmentsCollection: null,
       messagesCollection: null,
+      threadReadsCollection: null,
     };
 
   await openSnapshot();
@@ -139,6 +140,25 @@ async function makeCollections() {
         retry: () => !!getAuthToken(),
       }),
     ),
+    threadReadsCollection: createCollection(
+      queryCollectionOptions<ThreadRead>({
+        id: "threadReads",
+        queryKey: ["threadReads"] as const,
+        networkMode: "offlineFirst",
+        queryFn: async () => {
+          if (!getAuthToken() || nothingSavedOffline("threadReads")) return [];
+          const res = await routes.threadReads();
+          // Wider than this server's types: one from before reads were kept answers 501
+          const status: number = res.status;
+          if (status === 401 || status === 501) return [];
+          if (!res.ok) throw new ApiError(status, "/api/thread-reads");
+          return res.json();
+        },
+        queryClient,
+        getKey: (item) => item.id,
+        retry: () => !!getAuthToken(),
+      }),
+    ),
     attachmentsCollection: createCollection(
       queryCollectionOptions<Attachment>({
         id: "attachments",
@@ -175,3 +195,4 @@ export const notesCollection = collections.notesCollection!;
 export const contactsCollection = collections.contactsCollection!;
 export const attachmentsCollection = collections.attachmentsCollection!;
 export const messagesCollection = collections.messagesCollection!;
+export const threadReadsCollection = collections.threadReadsCollection!;

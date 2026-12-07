@@ -175,7 +175,10 @@ export const planPushes = <S extends Recipient>(
     if (sub.deviceId === null) continue;
     const heard = batch.changes.filter(
       (change) =>
-        change.source.deviceId !== sub.deviceId && !muted.includes(triggerOf(userId, change)),
+        change.source.deviceId !== sub.deviceId &&
+        // Opening a conversation on one device is no news to show on another
+        change.event.model !== "threadReads" &&
+        !muted.includes(triggerOf(userId, change)),
     );
     // A device that was offline only needs the latest one
     if (heard.length > 0)

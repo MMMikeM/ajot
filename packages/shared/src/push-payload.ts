@@ -121,6 +121,7 @@ const UNNAMED: Record<ModelName, [one: string, many: string]> = {
   contacts: ["a contact", "contacts"],
   attachments: ["a file", "files"],
   messages: ["a message", "messages"],
+  threadReads: ["a conversation read", "conversations read"],
 };
 
 const SHOWN_NAMES = 2;

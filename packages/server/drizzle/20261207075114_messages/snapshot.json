@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "9419b732-1232-45da-a6f9-40a2e7e2c67b",
+  "id": "4d3ac6fb-6bcb-4f06-bd76-c40512569380",
   "prevIds": [
     "c6d58d71-bc78-43ce-927c-4c8a1f5f4319"
   ],
@@ -72,6 +72,10 @@
     },
     {
       "name": "tasks",
+      "entityType": "tables"
+    },
+    {
+      "name": "thread_reads",
       "entityType": "tables"
     },
     {
@@ -615,6 +619,16 @@
       "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
       "generated": null,
       "name": "updated_at",
+      "entityType": "columns",
+      "table": "messages"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "received_at",
       "entityType": "columns",
       "table": "messages"
     },
@@ -1362,6 +1376,49 @@
     },
     {
       "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "table": "thread_reads"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "task_id",
+      "entityType": "columns",
+      "table": "thread_reads"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "read_at",
+      "entityType": "columns",
+      "table": "thread_reads"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": {
+        "as": "(1)",
+        "type": "virtual"
+      },
+      "name": "on_top_level",
+      "entityType": "columns",
+      "table": "thread_reads"
+    },
+    {
+      "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
@@ -1933,6 +1990,38 @@
     },
     {
       "columns": [
+        "user_id"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "name": "fk_thread_reads_user_id_users_id_fk",
+      "entityType": "fks",
+      "table": "thread_reads"
+    },
+    {
+      "columns": [
+        "task_id",
+        "on_top_level"
+      ],
+      "tableTo": "tasks",
+      "columnsTo": [
+        "id",
+        "top_level"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "thread_read_on_top_level_task",
+      "entityType": "fks",
+      "table": "thread_reads"
+    },
+    {
+      "columns": [
         "name",
         "day"
       ],
@@ -1950,6 +2039,16 @@
       "name": "push_preferences_pk",
       "entityType": "pks",
       "table": "push_preferences"
+    },
+    {
+      "columns": [
+        "user_id",
+        "task_id"
+      ],
+      "nameExplicit": false,
+      "name": "thread_reads_pk",
+      "entityType": "pks",
+      "table": "thread_reads"
     },
     {
       "columns": [
@@ -2430,6 +2529,20 @@
       "name": "tasks_parent_idx",
       "entityType": "indexes",
       "table": "tasks"
+    },
+    {
+      "columns": [
+        {
+          "value": "task_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "thread_reads_task_idx",
+      "entityType": "indexes",
+      "table": "thread_reads"
     },
     {
       "columns": [

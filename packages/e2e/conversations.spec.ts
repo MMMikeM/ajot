@@ -28,6 +28,17 @@ const write = async (page: Page, to: string, text: string) => {
 type ApiMessage = { id: string; taskId: string; content: string; user: { name: string } };
 const messagesOf = (token: string) =>
   apiRequest<ApiMessage[]>("GET", "/api/messages", undefined, token);
+const readsOf = (token: string) =>
+  apiRequest<{ id: string; readAt: string }[]>("GET", "/api/thread-reads", undefined, token);
+
+const say = (token: string, taskId: string, content: string, written = new Date()) => {
+  const at = written.toISOString();
+  const message = { id: newId(), taskId, content, createdAt: at, updatedAt: at };
+  return apiRequest("POST", "/api/messages", message, token);
+};
+
+const rowOf = (page: Page, title: string) =>
+  page.locator("[data-task-id]", { hasText: title }).first();
 
 test.describe("a conversation on a shared task", () => {
   test("reaches the other person live, under its writer's name", async ({
@@ -135,6 +146,51 @@ test.describe("a conversation on a shared task", () => {
     expect(await again.json()).toEqual(await first.json());
     expect((await post(bob.token)).status).toBe(409);
     expect((await messagesOf(alice.token)).filter((m) => m.id === body.id)).toHaveLength(1);
+  });
+
+  test("its row stays bright until it's read, then dims on every page of the reader's", async ({
+    user1Auth: alice,
+    user2Auth: bob,
+    user1Page: page,
+  }) => {
+    const task = await addTask(alice.token, { title: unique("Unread") });
+    await shareTask(alice.token, task.id, bob.username);
+    await say(alice.token, task.id, "Which white?");
+    await say(bob.token, task.id, "Chalk");
+    await say(bob.token, task.id, "Or linen");
+    const otherTab = await page.context().newPage();
+    await otherTab.goto("/");
+
+    // Your own message is never unread
+    for (const tab of [page, otherTab])
+      await expect(rowOf(tab, task.title).getByTitle("3 messages, 2 unread")).toBeVisible();
+
+    await openDetail(page, task.title);
+    await expect(conversation(page).getByText("Or linen")).toBeVisible();
+    await expect(
+      rowOf(otherTab, task.title).getByTitle("3 messages", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("written offline and sent late, it's still unread to someone who read past it", async ({
+    user1Auth: alice,
+    user2Auth: bob,
+    user1Page: page,
+  }) => {
+    const task = await addTask(alice.token, { title: unique("Late") });
+    await shareTask(alice.token, task.id, bob.username);
+    await say(bob.token, task.id, "Booked it");
+    await page.reload();
+    await openDetail(page, task.title);
+    await expect(conversation(page).getByText("Booked it")).toBeVisible();
+    await expect
+      .poll(async () => (await readsOf(alice.token)).find((read) => read.id === task.id))
+      .toBeDefined();
+    await page.keyboard.press("Escape");
+
+    // Written an hour ago on a phone with no signal
+    await say(bob.token, task.id, "Forgot the receipt", new Date(Date.now() - 60 * 60_000));
+    await expect(rowOf(page, task.title).getByTitle("2 messages, 1 unread")).toBeVisible();
   });
 
   test("isn't offered on a task no one else can see", async ({ user1Auth: alice, user1Page }) => {

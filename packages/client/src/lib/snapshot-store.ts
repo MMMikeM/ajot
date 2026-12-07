@@ -17,6 +17,7 @@ export const SNAPSHOT_KEYS = [
   "contacts",
   "attachments",
   "messages",
+  "threadReads",
 ] as const;
 
 /**

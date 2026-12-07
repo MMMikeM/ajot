@@ -9,6 +9,7 @@ import {
   contactsCollection,
   attachmentsCollection,
   messagesCollection,
+  threadReadsCollection,
 } from "~/lib/db/collections";
 import { client } from "~/lib/api";
 import { getAuthToken, subscribeAuthToken } from "~/lib/auth/token";
@@ -18,6 +19,7 @@ import { SharedOutboxExecutor } from "~/lib/db/shared-outbox";
 import { tabLeader } from "~/lib/db/tab-leader";
 import { refetchLater, writeAccepted, writeDeleted } from "~/lib/db/synced-writes";
 import type { CategoryTaskAction } from "~/lib/constants";
+import type { ThreadRead } from "~/lib/types";
 import type { ISODateString } from "@newtab-todo/shared/iso";
 import type { Collection } from "@tanstack/db";
 
@@ -140,7 +142,18 @@ const syncMessage = syncMutation("messages", client.api.messages, messagesCollec
   "userId",
   "user",
   "editedAt",
+  "receivedAt",
 ]);
+
+// One row per task, keyed by it, and the server only ever moves it forward, so every write is
+// the same upsert. Refused after losing the task, the row is dropped with the rest of it.
+const syncThreadRead = async ({ modified }: PendingWrite) => {
+  const { id, readAt } = modified as ThreadRead;
+  // A message's received_at, which the server wrote
+  const json = { taskId: id, readAt: readAt as ISODateString };
+  const res = await assertOk(await client.api["thread-reads"].$put({ json }));
+  await threadReadsCollection.utils.writeUpsert(await res.json());
+};
 
 export type TaskDeleteMetadata = { taskIds: string[] };
 // An outbox saved by an older version can hold a single delete
@@ -326,12 +339,14 @@ export const offline = new SharedOutboxExecutor({
     contacts: contactsCollection,
     attachments: attachmentsCollection,
     messages: messagesCollection,
+    threadReads: threadReadsCollection,
   },
   mutationFns: {
     syncTasks: syncEach(syncTask),
     syncCategories: syncEach(syncCategory),
     syncNotes: syncEach(syncNote),
     syncMessages: syncEach(syncMessage),
+    syncThreadReads: syncEach(syncThreadRead),
     deleteTask: deleteTaskWithSubtasks,
     restoreTasks: restoreTasksAndNotes,
     fileShare,
@@ -365,4 +380,5 @@ subscribeAuthToken(() => {
   contactsCollection.utils.refetch().catch(console.error);
   attachmentsCollection.utils.refetch().catch(console.error);
   messagesCollection.utils.refetch().catch(console.error);
+  threadReadsCollection.utils.refetch().catch(console.error);
 });
