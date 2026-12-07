@@ -122,6 +122,21 @@ describe("messages", () => {
   });
 });
 
+test("a conversation read on one device wakes the extension to save it, and shows nowhere", () => {
+  const read = {
+    event: { model: "threadReads", action: "insert", data: { id: "t1", readAt: "x" } },
+    source: { userId: ME, deviceId: "phone" },
+  } as const;
+  const pushes = planPushes(
+    ME,
+    { changes: [read], notifications: [] },
+    [laptop, extension],
+    new Map(),
+  );
+
+  expect(sentTo(pushes)).toEqual({ ext: ["sync"] });
+});
+
 describe("what a change push says", () => {
   const edit = (id: string, deviceId: string, userId = ME) => ({
     event: { model: "tasks", action: "update", data: { id, title: `Task ${id}` } } as const,

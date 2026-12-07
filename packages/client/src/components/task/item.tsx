@@ -14,7 +14,7 @@ import { Checkbox, checkboxDoneClass } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/field";
 import { MAX_TITLE } from "@newtab-todo/shared/field-limits";
 import { cn, listNames } from "~/lib/utils";
-import { Calendar, Plus, Trash2, Users } from "lucide-react";
+import { Calendar, MessageCircle, Plus, Trash2, Users } from "lucide-react";
 import { InitialsAvatar } from "~/components/ui/initials-avatar";
 import { useSwipeReveal } from "~/lib/hooks/use-swipe-reveal";
 import { useOptimisticUserId } from "~/lib/auth/current-user";
@@ -74,6 +74,26 @@ function ShareChip({
   );
 }
 
+const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+
+// Bright until you've read it all, as the people on it are waiting on you
+function ThreadCount({ count, unread }: { count: number; unread: number }) {
+  const label = unread ? `${plural(count, "message")}, ${unread} unread` : plural(count, "message");
+  return (
+    <span
+      title={label}
+      className={cn(
+        "flex items-center gap-1 text-xs whitespace-nowrap",
+        unread ? "font-medium text-primary" : "text-hint",
+      )}
+    >
+      <MessageCircle size={14} aria-hidden="true" />
+      <span aria-hidden="true">{count}</span>
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
 // A sent task is the recipient's own, so the sender gets words, never a face
 function SentBy({ name }: { name: string }) {
   const label = `Sent by ${name}`;
@@ -103,6 +123,8 @@ function TaskRow({
   isInSharedCategory = false,
   swipeHint = false,
   dragHandleRef,
+  messageCount = 0,
+  unreadCount = 0,
 }: {
   task: Task;
   onOpen?: (id: string) => void;
@@ -119,6 +141,9 @@ function TaskRow({
   isInSharedCategory?: boolean;
   swipeHint?: boolean;
   dragHandleRef?: RefCallback<HTMLElement>;
+  /** In its conversation, which only a task has, never a subtask */
+  messageCount?: number;
+  unreadCount?: number;
 }) {
   const currentUserId = useOptimisticUserId();
   const isOwned = task.userId === currentUserId;
@@ -142,7 +167,7 @@ function TaskRow({
       : [];
   const hasShareChip = !!owner || sharedWith.length > 0;
   const sentBy = !isSubtask && isOwned ? task.sentBy?.name : undefined;
-  const hasMeta = showDate || hasShareChip || !!sentBy || !!task.assignee;
+  const hasMeta = showDate || hasShareChip || !!sentBy || !!task.assignee || messageCount > 0;
   const held = holders(task, lists, parent);
   const canEdit = canEditTask(held, currentUserId);
   const canSetDate = canEdit && !isDone && !showDate;
@@ -440,6 +465,7 @@ function TaskRow({
                   </span>
                 ))}
               {sentBy && <SentBy name={sentBy} />}
+              {messageCount > 0 && <ThreadCount count={messageCount} unread={unreadCount} />}
               {hasShareChip && <ShareChip owner={owner} sharedWith={sharedWith} />}
               {task.assignee && (
                 <InitialsAvatar

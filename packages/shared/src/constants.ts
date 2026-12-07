@@ -33,6 +33,7 @@ export const MODEL_NAMES = [
   "contacts",
   "attachments",
   "messages",
+  "threadReads",
 ] as const;
 export type ModelName = (typeof MODEL_NAMES)[number];
 

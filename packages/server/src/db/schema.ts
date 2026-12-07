@@ -231,6 +231,9 @@ export const messages = sqliteTable(
     editedAt: nullableString("edited_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
+    // By the server's clock as it arrives: one written offline arrives after messages written
+    // later, and has to be unread to whoever read those
+    receivedAt: createdAt("received_at"),
     // Only for message_on_top_level_task, never sent
     onTopLevel: integer("on_top_level").generatedAlwaysAs(sql`1`, { mode: "virtual" }),
   },
@@ -245,6 +248,27 @@ export const messages = sqliteTable(
     check("message_says_something", sql`trim(${t.content}) <> ''`),
     index("messages_task_idx").on(t.taskId),
     index("messages_user_idx").on(t.userId),
+  ],
+);
+
+/** How far each person has read a task's conversation: the newest message's `received_at` they've seen. */
+export const threadReads = sqliteTable(
+  "thread_reads",
+  {
+    userId: fk("user_id", () => users.id, { onDelete: "cascade" }),
+    taskId: string("task_id"),
+    readAt: string("read_at"),
+    // Only for thread_read_on_top_level_task, never sent
+    onTopLevel: integer("on_top_level").generatedAlwaysAs(sql`1`, { mode: "virtual" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.taskId] }),
+    foreignKey({
+      name: "thread_read_on_top_level_task",
+      columns: [t.taskId, t.onTopLevel],
+      foreignColumns: [tasks.id, tasks.topLevel],
+    }).onDelete("cascade"),
+    index("thread_reads_task_idx").on(t.taskId),
   ],
 );
 
@@ -453,6 +477,7 @@ export const relations = defineRelations(
     users,
     notes,
     messages,
+    threadReads,
     attachments,
     categories,
     pushSubscriptions,
@@ -557,6 +582,13 @@ export const relations = defineRelations(
       }),
       task: r.one.tasks({
         from: r.messages.taskId,
+        to: r.tasks.id,
+        optional: false,
+      }),
+    },
+    threadReads: {
+      task: r.one.tasks({
+        from: r.threadReads.taskId,
         to: r.tasks.id,
         optional: false,
       }),

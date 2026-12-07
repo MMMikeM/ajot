@@ -165,6 +165,7 @@ export const mockData = () => {
     notes: [] as unknown[],
     attachments: [] as unknown[],
     messages: [] as unknown[],
+    threadReads: [] as unknown[],
   };
 };
 
@@ -242,6 +243,7 @@ export const mockApi = async (
     "/api/notes": data.notes,
     "/api/attachments": data.attachments,
     "/api/messages": data.messages,
+    "/api/thread-reads": data.threadReads,
     "/api/mcp/tokens": [],
     "/api/config": {
       vapidPublicKey: "",

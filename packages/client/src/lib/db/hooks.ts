@@ -6,6 +6,7 @@ import {
   contactsCollection,
   attachmentsCollection,
   messagesCollection,
+  threadReadsCollection,
 } from "~/lib/db/collections";
 import {
   createOfflineTransaction,
@@ -29,6 +30,7 @@ export const useNotes = () => useLiveQuery(notesCollection);
 export const useContacts = () => useLiveQuery(contactsCollection);
 export const useAttachmentRows = () => useLiveQuery(attachmentsCollection);
 export const useMessages = () => useLiveQuery(messagesCollection);
+export const useThreadReads = () => useLiveQuery(threadReadsCollection);
 
 export const updateTask = (id: string, fields: Partial<Task>) => {
   console.log(`[mutation] updateTask id=${id}`, fields);
@@ -276,6 +278,8 @@ export const addMessage = (
       editedAt: null,
       createdAt,
       updatedAt: now(),
+      // The server's, once it has it
+      receivedAt: createdAt,
     }),
   );
 };
@@ -288,6 +292,18 @@ export const editMessage = (id: string, content: string) => {
       Object.assign(draft, { content, editedAt: now(), updatedAt: now() }),
     ),
   );
+};
+
+/** Moves how far you've read a task's conversation on to `readAt`, if that's further. */
+export const markThreadRead = (taskId: string, readAt: string) => {
+  const read = threadReadsCollection.get(taskId);
+  if (read && read.readAt >= readAt) return;
+  console.log(`[mutation] markThreadRead task=${taskId}`);
+  const tx = createOfflineTransaction({ mutationFnName: "syncThreadReads" });
+  tx.mutate(() => {
+    if (read) threadReadsCollection.update(taskId, (draft) => Object.assign(draft, { readAt }));
+    else threadReadsCollection.insert({ id: taskId, readAt });
+  });
 };
 
 /** Returns an undo that puts the message back where it was in the conversation. */

@@ -10,6 +10,7 @@ import { taskRoutes } from "./routes/tasks";
 import { categoryRoutes } from "./routes/categories";
 import { noteRoutes } from "./routes/notes";
 import { messageRoutes } from "./routes/messages";
+import { threadReadRoutes } from "./routes/thread-reads";
 import { pushRoutes } from "./routes/push";
 import { eventsRoute } from "./routes/events";
 import { streamTicketRoutes } from "./routes/stream-ticket";
@@ -147,6 +148,7 @@ const api = app
   .route("/api/categories", categoryRoutes)
   .route("/api/notes", noteRoutes)
   .route("/api/messages", messageRoutes)
+  .route("/api/thread-reads", threadReadRoutes)
   .route("/api/attachments", attachmentRoutes)
   .route("/api/push", pushRoutes)
   .route(EVENTS_PATH, eventsRoute)
