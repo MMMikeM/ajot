@@ -23,7 +23,7 @@ import { dockedSheet } from "~/components/docked-sheet";
 import { canDeleteTask, canEditTask, grants } from "@newtab-todo/shared/task-access";
 import { useCategoriesById } from "~/lib/hooks/use-categories-by-id";
 import { holders } from "~/lib/task-holders";
-import { ownerNameOf } from "~/lib/people";
+import { othersOnThread, ownerNameOf } from "~/lib/people";
 import { usePeople } from "~/lib/hooks/use-people";
 import { isReadyToTick } from "~/lib/ready-to-tick";
 import { useTasks } from "~/lib/db/hooks";
@@ -161,13 +161,8 @@ const TaskDetailContent = ({
   const ownerName = ownerNameOf(task, people);
   const held = holders(task, lists, parent);
   const canEdit = canEditTask(held, userId);
-  const root = parent ?? task;
-  const rootOwnerName = parent ? ownerNameOf(parent, people) : ownerName;
   const threadPeople: ThreadPeople = {
-    others: [
-      ...(rootOwnerName ? [{ id: root.userId, name: rootOwnerName }] : []),
-      ...sharing.others,
-    ].filter((person) => person.id !== userId),
+    others: othersOnThread(task, lists, people, userId, parent),
     listName: sharing.sharedList?.name,
   };
   const attachments = useAttachmentsConfig();

@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { CornerLeftUp, UserPlus, UserRound, Users } from "lucide-react";
-import { grants } from "@newtab-todo/shared/task-access";
 import type { Task } from "~/lib/types";
 import { useContacts, moveToList, updateTask } from "~/lib/db/hooks";
 import { listChoices } from "~/lib/effective-category";
 import { useCategoriesById } from "~/lib/hooks/use-categories-by-id";
-import { holders, type CategoriesById } from "~/lib/task-holders";
-import { ownerNameOf, type People } from "~/lib/people";
+import type { CategoriesById } from "~/lib/task-holders";
+import { ownerNameOf, peopleOnTask, type People } from "~/lib/people";
 import { usePeople } from "~/lib/hooks/use-people";
 import { shareTask, removeTaskShare } from "~/lib/actions";
 import { useOptimisticUserId } from "~/lib/auth/current-user";
@@ -42,8 +41,6 @@ const rowTrigger = cn(
 
 // The sheet's header line: where the task sits, quieter than anything in it
 const crumb = "flex h-9 min-w-0 items-center gap-2 text-sm text-muted-foreground touch:h-11";
-
-type Person = { id: string; name: string };
 
 export const useListFiling = (task: Task) => {
   const userId = useOptimisticUserId();
@@ -138,27 +135,6 @@ export const ParentCrumb = ({
       </span>
     </button>
   );
-};
-
-const peopleOnTask = (
-  task: Task,
-  lists: CategoriesById,
-  people: People,
-  parent?: Task,
-): Person[] => {
-  const root = parent ?? task;
-  const category = root.categoryId ? lists.get(root.categoryId) : undefined;
-  const names = new Map<string, string | undefined>(
-    root.shares.map((s) => [s.sharedWithUserId, s.sharedWithUser.name]),
-  );
-  if (category) {
-    names.set(category.userId, people.get(category.userId));
-    for (const c of category.collaborators ?? []) names.set(c.userId, c.user.name);
-  }
-  return grants(holders(task, lists, parent)).flatMap(({ userId: id }) => {
-    const name = names.get(id);
-    return id !== root.userId && name ? [{ id, name }] : [];
-  });
 };
 
 export const useSharing = (task: Task, lists: CategoriesById, parent?: Task) => {
