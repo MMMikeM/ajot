@@ -34,7 +34,7 @@ export default function RootComponent() {
           withSidebar={
             isListPath(pathname) ||
             pathname.startsWith("/search") ||
-            pathname === "/people" ||
+            pathname.startsWith("/people") ||
             pathname === "/settings"
           }
           right={

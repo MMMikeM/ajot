@@ -56,3 +56,10 @@ export const formatWritten = (createdAt: string) => {
   const day = localDay(at);
   return `${writtenDay(day)}, ${timeFormat.format(at)}`;
 };
+
+/** When a conversation last moved, as a chat list says it: "18:02", "Yesterday", "Oct 25". */
+export const formatLastWritten = (createdAt: string) => {
+  const at = new Date(createdAt);
+  const day = localDay(at);
+  return daysFromToday(day) === 0 ? timeFormat.format(at) : writtenDay(day);
+};

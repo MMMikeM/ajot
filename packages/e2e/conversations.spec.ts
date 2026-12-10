@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "./fixtures";
-import { addTask, apiRequest, newId, now, send, shareTask } from "./helpers/api";
+import { addTask, apiRequest, newId, now, send, shareTask, tasksOf } from "./helpers/api";
 import { startsWith } from "./helpers/app";
 import { listenLive } from "./helpers/live";
 
@@ -199,5 +199,68 @@ test.describe("a conversation on a shared task", () => {
     await openDetail(user1Page, task.title);
     await expect(conversation(user1Page)).toHaveCount(0);
     await expect(user1Page.getByRole("textbox", { name: /^Message / })).toHaveCount(0);
+  });
+});
+
+test.describe("a person's page", () => {
+  const openPerson = async (page: Page, username: string, name: string) => {
+    await page.goto("/people");
+    await page
+      .getByRole("link")
+      .filter({ hasText: `@${username}` })
+      .click();
+    await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+    return page.getByRole("list", { name: `Conversations with ${name}` });
+  };
+
+  test("lists each conversation with them, newest first, and opens one at its thread", async ({
+    user1Auth: alice,
+    user2Auth: bob,
+    user1Page: page,
+  }) => {
+    const [older, newer, quiet] = await Promise.all(
+      ["Paint", "Spare key", "No words"].map((title) =>
+        addTask(alice.token, { title: unique(title) }),
+      ),
+    );
+    for (const task of [older, newer, quiet]) await shareTask(alice.token, task.id, bob.username);
+    await say(bob.token, older.id, "Chalk");
+    await say(alice.token, newer.id, "It's in the drawer");
+
+    const conversations = await openPerson(page, bob.username, bob.name);
+    const titles = conversations.getByRole("link");
+    await expect(titles.filter({ hasText: newer.title })).toContainText("You: It's in the drawer");
+    await expect(titles.filter({ hasText: older.title })).toContainText("Chalk");
+    await expect(titles.filter({ hasText: quiet.title })).toHaveCount(0);
+    const order = await titles.allTextContents();
+    const at = (title: string) => order.findIndex((text) => text.includes(title));
+    expect(at(newer.title)).toBeLessThan(at(older.title));
+
+    await titles.filter({ hasText: older.title }).click();
+    const sheet = page.getByRole("dialog", { name: older.title, exact: true });
+    await expect(sheet).toBeVisible();
+    await expect(conversation(page).getByText("Chalk")).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/people/${bob.userId}$`));
+    await expect(page.getByRole("heading", { name: bob.name, exact: true })).toBeVisible();
+  });
+
+  test("starts a task shared with them, open at its conversation", async ({
+    user2Auth: bob,
+    user1Page: page,
+  }) => {
+    await openPerson(page, bob.username, bob.name);
+    const title = unique("Book the ferry");
+    const field = page.getByPlaceholder("Start something…");
+    await field.fill(title);
+    await field.press("Enter");
+
+    await expect(page.getByRole("dialog", { name: title, exact: true })).toBeVisible();
+    await expect(conversation(page).getByText(`With ${firstName(bob.name)}`)).toBeVisible();
+    await expect
+      .poll(async () => (await tasksOf(bob.token)).some((task) => task.title === title))
+      .toBe(true);
   });
 });

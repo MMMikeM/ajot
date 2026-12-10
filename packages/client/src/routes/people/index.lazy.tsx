@@ -1,6 +1,6 @@
 import { DragDropProvider } from "@dnd-kit/react";
 import { Toast } from "@base-ui/react/toast";
-import { createLazyFileRoute, useRouter } from "@tanstack/react-router";
+import { createLazyFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
 import { removeContact, useContacts } from "~/lib/db/hooks";
 import { pushUndoToast } from "~/lib/undo-toast";
@@ -14,7 +14,7 @@ import { ListRow } from "~/components/ui/list-row";
 import { RevealButton, RevealGroup } from "~/components/ui/reveal-button";
 import { TextStack } from "~/components/ui/text-stack";
 
-export const Route = createLazyFileRoute("/people")({
+export const Route = createLazyFileRoute("/people/")({
   component: PeoplePage,
 });
 
@@ -75,16 +75,23 @@ export function PeoplePage() {
       <div className="-mx-2 flex flex-col gap-1 empty:hidden">
         {contacts.map((contact) => (
           <ListRow key={contact.id}>
-            <InitialsAvatar
-              name={contact.contactUser.name}
-              userId={contact.contactUserId}
-              size="md"
-              className="size-8 text-sm"
-            />
-            <TextStack
-              title={contact.contactUser.name}
-              subtitle={`@${contact.contactUser.username}`}
-            />
+            {/* Remove sits beside the link, not in it, so each is its own control */}
+            <Link
+              to="/people/$userId"
+              params={{ userId: contact.contactUserId }}
+              className="-my-2 flex min-w-0 flex-1 items-center gap-3 py-2 outline-none"
+            >
+              <InitialsAvatar
+                name={contact.contactUser.name}
+                userId={contact.contactUserId}
+                size="md"
+                className="size-8 text-sm"
+              />
+              <TextStack
+                title={contact.contactUser.name}
+                subtitle={`@${contact.contactUser.username}`}
+              />
+            </Link>
             <RevealGroup>
               <RevealButton onClick={() => remove(contact)}>Remove</RevealButton>
             </RevealGroup>

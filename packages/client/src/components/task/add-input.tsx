@@ -16,17 +16,24 @@ const IS_TOUCH =
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0];
 
+const NO_ONE: Taggable[] = [];
+
 export function AddTaskInput({
   onAdd,
   contacts = [],
+  sharedFirst = NO_ONE,
+  placeholder,
 }: {
   onAdd: (title: string, shareWith: Taggable[]) => void;
   /** Who `@` can share the task with; none, and typing `@` is only text. */
   contacts?: readonly Taggable[];
+  /** Already picked, and picked again after each add */
+  sharedFirst?: Taggable[];
+  placeholder?: string;
 }) {
   const [value, setValue] = useState("");
   const [caret, setCaret] = useState(0);
-  const [picked, setPicked] = useState<Taggable[]>([]);
+  const [picked, setPicked] = useState<Taggable[]>(sharedFirst);
   const [active, setActive] = useState(0);
   // The `@` whose suggestions Escape closed, so they stay closed until another is typed
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
@@ -103,7 +110,7 @@ export function AddTaskInput({
         if (!title) return;
         onAdd(title, picked);
         update("", 0);
-        setPicked([]);
+        setPicked(sharedFirst);
         setDismissedAt(null);
       }}
     >
@@ -144,7 +151,9 @@ export function AddTaskInput({
           onKeyDown={onKeyDown}
           onBlur={() => setDismissedAt(mention?.start ?? null)}
           onFocus={() => setDismissedAt(null)}
-          placeholder={picked.length > 0 ? "What are you sharing?" : "What needs doing?"}
+          placeholder={
+            placeholder ?? (picked.length > 0 ? "What are you sharing?" : "What needs doing?")
+          }
           className="min-w-24 flex-1 border-b-0 text-lg md:text-lg"
           autoComplete="off"
           enterKeyHint="enter"
