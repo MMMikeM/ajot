@@ -1,20 +1,18 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowUp, CornerDownLeft, X } from "lucide-react";
+import { ArrowUp, CornerDownLeft } from "lucide-react";
 import { Input } from "~/components/ui/field";
-import { InitialsAvatar } from "~/components/ui/initials-avatar";
 import { MAX_SHARES_ON_ADD, MAX_TITLE } from "@newtab-todo/shared/field-limits";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 import type { Taggable } from "~/lib/types";
 import { mentionAt, suggestionsFor, withoutMention } from "./mention";
+import { PersonChip, ShareSuggestions } from "./share-picks";
 
 // No autofocus on touch: opening the keyboard on mount is jarring and stops the layout settling
 const IS_TOUCH =
   typeof window !== "undefined" &&
   typeof window.matchMedia === "function" &&
   window.matchMedia("(pointer: coarse)").matches;
-
-const firstName = (name: string) => name.trim().split(/\s+/)[0];
 
 const NO_ONE: Taggable[] = [];
 
@@ -120,25 +118,7 @@ export function AddTaskInput({
       {/* The underline is the row's, so people picked sit on the line the task is typed on */}
       <div className="flex flex-wrap items-center gap-x-1.5 border-b border-ghost has-[input:focus-visible]:border-hint touch:pr-11">
         {picked.map((person) => (
-          <span
-            key={person.id}
-            className="inline-flex h-7 max-w-40 items-center gap-1.5 rounded-full bg-muted pr-1 pl-0.5 text-sm text-foreground"
-          >
-            <InitialsAvatar name={person.name} userId={person.id} />
-            <span dir="auto" className="truncate">
-              {firstName(person.name)}
-            </span>
-            <button
-              type="button"
-              aria-label={`Don't share with ${person.name}`}
-              title={`Don't share with ${person.name}`}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => unpick(person)}
-              className="relative grid size-5 shrink-0 place-items-center rounded-full text-hint transition-colors after:absolute after:-inset-3 hover:text-foreground focus-visible:text-foreground focus-visible:outline-1 focus-visible:outline-hint touch:after:-inset-3"
-            >
-              <X className="size-3.5" />
-            </button>
-          </span>
+          <PersonChip key={person.id} person={person} onRemove={unpick} />
         ))}
         <Input
           ref={inputRef}
@@ -169,38 +149,14 @@ export function AddTaskInput({
       {open && (
         // Below the field on desktop, where the list follows it; above it on touch, where the
         // field is at the foot of the screen
-        <div className="absolute inset-x-0 top-full z-30 mt-1.5 max-w-xs rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md touch:top-auto touch:bottom-full touch:mt-0 touch:mb-1.5">
-          <p id={`${listId}-label`} className="px-2 pt-1 pb-1.5 text-xs text-hint">
-            Share with
-          </p>
-          {/* The field keeps focus and the keys (aria-activedescendant), which no native element
-              beside a text field allows */}
-          {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a combobox's popup listbox */}
-          <div id={listId} role="listbox" aria-labelledby={`${listId}-label`}>
-            {suggestions.map((person, index) => (
-              // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- picked with the field's keys, which keep focus
-              <div
-                key={person.id}
-                id={`${listId}-${index}`}
-                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an option of the listbox above
-                role="option"
-                aria-selected={index === activeIndex}
-                onMouseDown={(e) => e.preventDefault()}
-                onMouseEnter={() => setActive(index)}
-                onClick={() => pick(person)}
-                className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-sm aria-selected:bg-muted touch:min-h-11 touch:text-base"
-              >
-                <InitialsAvatar name={person.name} userId={person.id} />
-                <span dir="auto" className="min-w-0 truncate text-foreground">
-                  {person.name}
-                </span>
-                <span className="ml-auto shrink-0 text-xs text-hint touch:text-sm">
-                  @{person.username}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
+        <ShareSuggestions
+          listId={listId}
+          people={suggestions}
+          activeIndex={activeIndex}
+          onActive={setActive}
+          onPick={pick}
+          className="absolute inset-x-0 top-full z-30 mt-1.5 max-w-xs shadow-md touch:top-auto touch:bottom-full touch:mt-0 touch:mb-1.5"
+        />
       )}
       {/* Only while there's text: teaches Enter without being permanent noise */}
       <span

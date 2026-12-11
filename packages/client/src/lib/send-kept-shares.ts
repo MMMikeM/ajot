@@ -1,6 +1,6 @@
 import { nanoid } from "nanoid";
 import { now } from "@newtab-todo/shared/iso";
-import { MAX_TEXT, MAX_TITLE, cutTo } from "@newtab-todo/shared/field-limits";
+import { MAX_TITLE, cutTo } from "@newtab-todo/shared/field-limits";
 import {
   ApiError,
   apiClient,
@@ -14,6 +14,7 @@ import { fetchServerConfig } from "~/lib/server-config";
 import {
   forgetShare,
   forgetSharedFile,
+  isDestination,
   keepShare,
   keptShareIds,
   readShare,
@@ -21,10 +22,11 @@ import {
   setShareTask,
   shareLockName,
   type KeptShare,
+  type ShareDestination,
 } from "~/lib/share-store";
 import { taskOfKept } from "~/lib/shared-page";
 
-export type SendStep = "add" | "send" | "config" | "share" | "note" | "image";
+export type SendStep = "add" | "config" | "share" | "note" | "image";
 
 /** Which request in a send failed, so its metric can say. */
 class StepFailed extends Error {
@@ -61,33 +63,21 @@ export type SendOutcome =
 
 type Task = { id: string; title: string; description: string | null };
 
-const postTask = async (client: ApiClient, kept: KeptShare, task: Task) => {
-  const { api } = client;
+/** Adds the task, shared as it's added; says who the server left out, no longer a contact. */
+const postTask = async ({ api }: ApiClient, to: ShareDestination, task: Task) => {
   const at = now();
-  const base = { id: task.id, title: task.title, createdAt: at, updatedAt: at };
-  const to = kept.to!;
-  if (to.kind === "send") {
-    // A note belongs to whoever wrote it, so a recipient would never see one: it goes inline
-    const joined = [kept.note?.content, task.description].filter(Boolean).join("\n\n");
-    const description = joined ? cutTo(joined, MAX_TEXT) : null;
-    const sent = succeeded(
-      api.tasks.send.$post({ json: { ...base, description, recipientId: to.recipientId } }),
-    ).catch((err: unknown) => {
-      // The id is this share's own, so it's taken by an earlier try that landed unanswered
-      if (err instanceof ApiError && err.status === 409) return;
-      throw err;
-    });
-    await step("send", sent);
-    return;
-  }
-  // Both schemas require userId; the server replaces it with the token's user. A retry of an add
-  // that landed gets the stored task back.
-  await step(
+  const shareWith = to.shareWith ?? [];
+  // The schema requires userId; the server replaces it with the token's user. A retry of an add
+  // that landed gets the stored task back, and a share it already made isn't made again.
+  const added = await step(
     "add",
     succeeded(
       api.tasks.$post({
         json: {
-          ...base,
+          id: task.id,
+          title: task.title,
+          createdAt: at,
+          updatedAt: at,
           userId: "",
           description: task.description,
           categoryId: to.kind === "list" ? to.categoryId : null,
@@ -96,9 +86,17 @@ const postTask = async (client: ApiClient, kept: KeptShare, task: Task) => {
           dueDate: null,
           editedAt: null,
           completedAt: null,
+          shares: shareWith.map(({ id, userId }) => ({
+            id,
+            sharedWithUserId: userId,
+            permission: "edit" as const,
+          })),
         },
       }),
-    ),
+    ).then((res) => res.json()),
+  );
+  return shareWith.filter(
+    ({ userId }) => !added.shares.some((share) => share.sharedWithUserId === userId),
   );
 };
 
@@ -106,14 +104,8 @@ type Extra = [SendStep, string, () => Promise<unknown>];
 
 const extrasOf = ({ api }: ApiClient, kept: KeptShare, taskId: string): Extra[] => {
   const extras: Extra[] = [];
-  const { to, note } = kept;
-  if (to?.kind === "share")
-    extras.push([
-      "share",
-      "sharing",
-      () => succeeded(api.tasks.share.$post({ json: { taskId, username: to.username } })),
-    ]);
-  if (note && to?.kind !== "send") {
+  const { note } = kept;
+  if (note) {
     const at = now();
     extras.push([
       "note",
@@ -161,8 +153,14 @@ const queueFiles = async (
 
 const sendOnce = async (session: SignedInSession, id: string): Promise<SendOutcome> => {
   const kept = await readShare(id);
-  if (!kept?.text.to || (kept.text.userId ?? null) !== session.userId) return { status: "skipped" };
+  if (!kept?.text.to) return { status: "skipped" };
   const { text } = kept;
+  const { to } = text;
+  if (!isDestination(to)) {
+    await forgetShare(id);
+    return { status: "skipped" };
+  }
+  if ((text.userId ?? null) !== session.userId) return { status: "skipped" };
   const shared = taskOfKept(
     text,
     kept.files.map(({ file }) => file),
@@ -177,8 +175,10 @@ const sendOnce = async (session: SignedInSession, id: string): Promise<SendOutco
   const failed: FailedPart[] = [];
   try {
     if (!text.added) {
-      await postTask(client, text, { ...shared, id: taskId });
+      const leftOut = await postTask(client, to, { ...shared, id: taskId });
       await setShareAdded(id, text, taskId);
+      if (leftOut.length > 0)
+        failed.push({ step: "share", label: "sharing", reason: "not-a-contact" });
     }
     for (const [extraStep, label, send] of extrasOf(client, text, taskId)) {
       try {

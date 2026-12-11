@@ -12,6 +12,7 @@ import { withLock } from "~/lib/locks";
 import {
   forgetShare,
   forgetSharedFile,
+  isDestination,
   keptShareIds,
   onKeptShare,
   readShare,
@@ -31,9 +32,13 @@ const maxBytes = async () => {
   return getAttachmentsConfig()?.maxBytes ?? Number.POSITIVE_INFINITY;
 };
 
-/** Only the extension's background can share or send a task, and only for the account that asked. */
+/**
+ * Only the extension's background shares a task as it's added, under the share ids it kept, and
+ * drops what an older build kept; a page adds the rest, for the account that asked.
+ */
 const isThisPagesToAdd = ({ to, userId }: KeptShare) =>
-  to?.kind !== "share" && to?.kind !== "send" && (!userId || userId === getSignedInUserId());
+  (!to || (isDestination(to) && !to.shareWith?.length)) &&
+  (!userId || userId === getSignedInUserId());
 
 const addOnce = async (id: string) => {
   const kept = await readShare(id);

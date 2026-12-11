@@ -27,7 +27,7 @@ vi.mock("~/lib/api-client", async (actual) => ({
       },
       contacts: {
         $get: async () => ({
-          json: async () => [{ contactUser: { id: "sam", username: "sam", name: "Sam" } }],
+          json: async () => [{ contactUser: { id: "sam-id", username: "sam", name: "Sam" } }],
         }),
       },
     },
@@ -50,8 +50,6 @@ test("every destination is one level into the Ajot menu, in sections", async () 
     "—",
     "Share with",
     "Sam",
-    "—",
-    "Send to",
-    "Sam",
   ]);
+  expect(created.at(-1)?.id).toBe("share|sam-id");
 });

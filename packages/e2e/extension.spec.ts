@@ -1,8 +1,8 @@
 import { chromium, type BrowserContext, type Worker } from "@playwright/test";
 import { resolve } from "node:path";
 import { test, expect } from "./fixtures";
-import { addList, apiRequest, tasksOf, uploadImage } from "./helpers/api";
-import type { AuthResult } from "./helpers/auth";
+import { addList, apiRequest, ensureMutualContacts, tasksOf, uploadImage } from "./helpers/api";
+import { getOrCreateUser, type AuthResult } from "./helpers/auth";
 import { deliverPush, queueUpload, savedTitles } from "./helpers/background";
 import { API_PORT } from "./helpers/stack";
 import { USER_1 } from "./helpers/users";
@@ -209,7 +209,7 @@ type KeptShare = {
   title?: string;
   text?: string;
   url?: string;
-  to?: { kind: string; [target: string]: string };
+  to?: Record<string, unknown>;
   note?: { id: string; content: string };
   userId?: string;
 };
@@ -232,7 +232,12 @@ const keepShare = (id: string, text: KeptShare) =>
     { id, text },
   );
 
-type Row = { title: string; description: string | null; categoryId: string | null };
+type Row = {
+  title: string;
+  description: string | null;
+  categoryId: string | null;
+  shares: { sharedWithUserId: string }[];
+};
 
 const serverTask = async (token: string, title: string) =>
   (await apiRequest<Row[]>("GET", "/api/tasks", undefined, token)).find((t) => t.title === title);
@@ -333,10 +338,17 @@ test.describe("a one-click add from the menu that couldn't reach the server", ()
   }) => {
     const title = `Shared from the menu later ${Date.now()}`;
     const note = { id: crypto.randomUUID(), content: `Size 2 ${Date.now()}` };
+    // What an older build kept, which nothing sends any more: dropped, not left blocking the rest
+    const sentTitle = `Sent by an older build ${Date.now()}`;
+    await keepShare("0-kept-by-an-older-build", {
+      title: sentTitle,
+      to: { kind: "send", recipientId: user2Auth.userId },
+      userId: user1Auth.userId,
+    });
     await keepShare(crypto.randomUUID(), {
       title,
       text: "https://a.test/bike",
-      to: { kind: "share", username: user2Auth.username },
+      to: { kind: "inbox", shareWith: [{ id: crypto.randomUUID(), userId: user2Auth.userId }] },
       note,
       userId: user1Auth.userId,
     });
@@ -363,6 +375,7 @@ test.describe("a one-click add from the menu that couldn't reach the server", ()
     await expect.poll(savedNote).toBe(note.content);
 
     expect(await serverTask(user1Auth.token, othersTitle)).toBeUndefined();
+    expect(await serverTask(user2Auth.token, sentTitle)).toBeUndefined();
     expect(await keptShareIds()).toEqual([othersId]);
   });
 });
@@ -417,5 +430,51 @@ test.describe("the toolbar popup", () => {
         return task && { categoryId: task.categoryId, description: task.description };
       })
       .toEqual({ categoryId: list.id, description: PAGE.url });
+  });
+  test("files the page in a list, shared with the people picked", async ({
+    user1Auth,
+    user2Auth,
+  }, testInfo) => {
+    const listName = `Reading ${Date.now()}`;
+    const list = await addList(user1Auth.token, listName);
+    const carol = await getOrCreateUser(
+      {
+        name: "Carol E2E",
+        username: `e2e_carol_${testInfo.workerIndex}`,
+        password: "e2e-password-carol-99",
+      },
+      user1Auth,
+    );
+    await ensureMutualContacts(user1Auth.token, carol.token);
+    await signInBackground(user1Auth);
+    await expect.poll(() => savedTitles(background)).not.toBeNull();
+
+    const popup = await openPopup();
+    await popup.getByRole("textbox", { name: "Title" }).fill("Walker reviews");
+    await popup.getByRole("combobox", { name: "Where it goes" }).click();
+    await popup.getByRole("option", { name: listName, exact: true }).click();
+
+    const shareWith = popup.getByRole("combobox", { name: "Share with" });
+    await shareWith.click();
+    await popup.getByRole("option", { name: new RegExp(user2Auth.name) }).click();
+    await shareWith.fill("car");
+    await shareWith.press("Enter");
+    await expect(popup.getByRole("button", { name: "Don't share with Carol E2E" })).toBeVisible();
+    // Straight from the field, with its suggestions open again
+    await shareWith.click();
+    await expect(popup.getByRole("listbox")).toBeVisible();
+    await popup.getByRole("button", { name: "Add and share", exact: true }).click();
+
+    await expect
+      .poll(async () => {
+        const task = await serverTask(user1Auth.token, "Walker reviews");
+        return (
+          task && {
+            categoryId: task.categoryId,
+            sharedWith: new Set(task.shares.map((share) => share.sharedWithUserId)),
+          }
+        );
+      })
+      .toEqual({ categoryId: list.id, sharedWith: new Set([user2Auth.userId, carol.userId]) });
   });
 });
