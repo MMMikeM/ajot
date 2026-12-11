@@ -47,3 +47,19 @@ test("tasks show in the order their keys sort by code unit", async ({ page }) =>
   const titles = await inboxTitles(page);
   expect(titles.findIndex((t) => t.includes(second!.title))).toBe(0);
 });
+
+test("Done lists the last task done first", async ({ page }) => {
+  const data = mockData();
+  const [firstByKey, secondByKey] = data.tasks.filter(
+    (t) => !t.parentId && !t.categoryId && t.status === "done",
+  );
+  firstByKey!.completedAt = "2026-12-01T09:00:00.000Z";
+  secondByKey!.completedAt = "2026-12-10T09:00:00.000Z";
+  await mockApi(page, { data });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /^done \(/i }).click();
+
+  const done = page.locator('[data-flip-key="done"] [data-task-id]');
+  await expect(done).toHaveCount(2);
+  await expect(done.first()).toContainText(secondByKey!.title);
+});
