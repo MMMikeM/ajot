@@ -133,7 +133,7 @@ test("a changes push says what changed, adding to the one before it until the ap
     changed: [{ id: "a", model: "tasks", action: "insert", name: "Milk" }],
     more: 0,
   });
-  await expect.poll(shown).toEqual([{ title: "Ajot", body: 'Added "Milk"' }]);
+  await expect.poll(shown).toEqual([{ title: "Synced", body: "1 change" }]);
 
   await deliverPush(context, ORIGIN, {
     type: "changes",

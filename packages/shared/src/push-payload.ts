@@ -153,13 +153,21 @@ const describe = (items: ChangedItem[]) =>
       .join(" · "),
   );
 
-/** Titled by whoever made the changes, or one line each when it was several people. */
+/**
+ * Titled by whoever made the changes, or one line each when it was several people. Your own
+ * are only counted: you know what you did, and that it arrived is the news.
+ */
 export const changesNotification = (summary: ChangeSummary): ShownNotification => {
   const people = new Map<string | undefined, ChangedItem[]>();
   for (const item of summary.changed) people.set(item.by, [...(people.get(item.by) ?? []), item]);
   const extra = summary.more > 0 ? ` · and ${summary.more} more` : "";
   const single = people.size === 1;
   const [firstBy] = people.keys();
+  if (single && !firstBy) {
+    const count = summary.changed.length + summary.more;
+    const body = `${count} ${count === 1 ? "change" : "changes"}`;
+    return { title: "Synced", body, url: "/", tag: "changes", changes: summary };
+  }
   return {
     title: (single && firstBy) || "Ajot",
     body: single
