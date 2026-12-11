@@ -236,6 +236,8 @@ const RowList = ({
 const NO_SUBTASKS: Task[] = [];
 
 const bySortOrder = (a: Task, b: Task) => compareSortOrder(a.sortOrder, b.sortOrder);
+const lastDone = (task: Task) => task.completedAt ?? task.updatedAt;
+const byLastDone = (a: Task, b: Task) => lastDone(b).localeCompare(lastDone(a));
 
 const groupSubtasks = (tasks: Task[]) => {
   const groups = new Map<string, Task[]>();
@@ -291,7 +293,7 @@ export function TaskView({ onSelectTask }: { onSelectTask: (taskId: string) => v
     activeCategoryId,
   );
   const subtasksByParent = groupSubtasks(allTasks ?? []);
-  const doneTasks = categoryTasks.filter((t) => t.status === "done");
+  const doneTasks = categoryTasks.filter((t) => t.status === "done").sort(byLastDone);
 
   const [activeRowFocus] = useState(createRowFocus);
   const [doneRowFocus] = useState(createRowFocus);
