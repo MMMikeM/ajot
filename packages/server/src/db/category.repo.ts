@@ -3,6 +3,7 @@ import { createInsertSchema, createSelectSchema, createUpdateSchema } from "driz
 import { z } from "@hono/zod-openapi";
 import { db, inTransaction } from "./client";
 import * as reachRepo from "./reach.repo";
+import * as taskEventRepo from "./task-event.repo";
 import {
   categories,
   categoryCollaborators,
@@ -169,6 +170,7 @@ export const removeWithTasks = async (
   id: string,
   action: CategoryTaskAction | undefined,
   confirmedIds: string[] | undefined,
+  by: string,
 ) =>
   inTransaction(async (tx) => {
     const inCategory = await tx.query.tasks.findMany({
@@ -191,16 +193,18 @@ export const removeWithTasks = async (
 
     // Stamped with the list's own deletedAt, so Undo can tell them from tasks deleted on their own
     const at = now();
-    if (deletedIds.length > 0)
-      await tx
-        .update(tasks)
-        .set({ deletedAt: at, updatedAt: at })
-        .where(inArray(tasks.id, deletedIds));
-    if (movedIds.length > 0)
-      await tx
-        .update(tasks)
-        .set({ categoryId: null, updatedAt: at })
-        .where(inArray(tasks.id, movedIds));
+    await taskEventRepo.tracking(tx, [...deletedIds, ...movedIds], by, at, async () => {
+      if (deletedIds.length > 0)
+        await tx
+          .update(tasks)
+          .set({ deletedAt: at, updatedAt: at })
+          .where(inArray(tasks.id, deletedIds));
+      if (movedIds.length > 0)
+        await tx
+          .update(tasks)
+          .set({ categoryId: null, updatedAt: at })
+          .where(inArray(tasks.id, movedIds));
+    });
     const unfiledShares = await tx
       .update(taskShares)
       .set({ categoryId: null })
@@ -228,7 +232,7 @@ export const removeWithTasks = async (
  * still see it. A list that isn't deleted, as when a restore is replayed after a lost response,
  * comes back unchanged.
  */
-export const restore = async (id: string) =>
+export const restore = async (id: string, by: string) =>
   inTransaction(async (tx) => {
     const found = await tx.query.categories.findFirst({
       where: { id },
@@ -242,7 +246,8 @@ export const restore = async (id: string) =>
     };
     const taskIds = [...deletedTaskIds, ...movedTaskIds, ...unfiledShares.map((s) => s.taskId)];
     const before = await reachRepo.read({ taskIds, listIds: [id] }, tx);
-    if (!found.deletedAt) return { before, changed: [] };
+    const { deletedAt } = found;
+    if (!deletedAt) return { before, changed: [] };
 
     // list_members leaves out a deleted list, so its members are read from its rows. Leaving a
     // list takes the leaver's tasks out of it, but not what this delete had already moved or
@@ -254,42 +259,51 @@ export const restore = async (id: string) =>
       .set({ deletedAt: null, deletion: null, updatedAt: at })
       .where(eq(categories.id, id));
 
-    const restored =
-      deletedTaskIds.length > 0
-        ? await tx
+    const movedBack = await taskEventRepo.tracking(
+      tx,
+      [...deletedTaskIds, ...movedTaskIds],
+      by,
+      at,
+      async () => {
+        const restored =
+          deletedTaskIds.length > 0
+            ? await tx
+                .update(tasks)
+                .set({ deletedAt: null, updatedAt: at })
+                .where(and(inArray(tasks.id, deletedTaskIds), eq(tasks.deletedAt, deletedAt)))
+                .returning({ id: tasks.id })
+            : [];
+        const restoredIds = restored.map((t) => t.id);
+        if (restoredIds.length > 0)
+          await tx
             .update(tasks)
-            .set({ deletedAt: null, updatedAt: at })
-            .where(and(inArray(tasks.id, deletedTaskIds), eq(tasks.deletedAt, found.deletedAt)))
-            .returning({ id: tasks.id })
-        : [];
-    const restoredIds = restored.map((t) => t.id);
-    if (restoredIds.length > 0)
-      await tx
-        .update(tasks)
-        .set({ categoryId: null })
-        .where(
-          and(
-            inArray(tasks.id, restoredIds),
-            eq(tasks.categoryId, id),
-            notInArray(tasks.userId, memberIds),
-          ),
-        );
-
-    const movedBack =
-      movedTaskIds.length > 0
-        ? await tx
-            .update(tasks)
-            .set({ categoryId: id, updatedAt: at })
+            .set({ categoryId: null })
             .where(
               and(
-                inArray(tasks.id, movedTaskIds),
-                isNull(tasks.categoryId),
-                isNull(tasks.deletedAt),
-                inArray(tasks.userId, memberIds),
+                inArray(tasks.id, restoredIds),
+                eq(tasks.categoryId, id),
+                notInArray(tasks.userId, memberIds),
               ),
-            )
-            .returning({ id: tasks.id })
-        : [];
+            );
+
+        const movedBack =
+          movedTaskIds.length > 0
+            ? await tx
+                .update(tasks)
+                .set({ categoryId: id, updatedAt: at })
+                .where(
+                  and(
+                    inArray(tasks.id, movedTaskIds),
+                    isNull(tasks.categoryId),
+                    isNull(tasks.deletedAt),
+                    inArray(tasks.userId, memberIds),
+                  ),
+                )
+                .returning({ id: tasks.id })
+            : [];
+        return movedBack;
+      },
+    );
 
     const refilable = unfiledShares.filter((s) => memberIds.includes(s.sharedWithUserId));
     const refiled =

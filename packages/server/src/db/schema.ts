@@ -21,6 +21,7 @@ import {
   int,
   json,
   nullableJson,
+  nullableOneOf,
   bool,
 } from "./columns";
 import type { PushTrigger } from "@newtab-todo/shared/push-payload";
@@ -133,6 +134,8 @@ export const tasks = sqliteTable(
     // Subtasks can't have subtasks. A task without a parent has null has_parent, which a foreign
     // key doesn't check.
     uniqueIndex("tasks_id_top_level_idx").on(t.id, t.topLevel),
+    // For task_event_subtask_of_task
+    uniqueIndex("tasks_id_parent_idx").on(t.id, t.parentId),
     foreignKey({
       name: "subtask_has_top_level_parent",
       columns: [t.parentId, t.hasParent],
@@ -323,6 +326,88 @@ export const taskShares = sqliteTable(
   ],
 );
 
+export const taskEventKinds = [
+  "created",
+  "sent",
+  "changed",
+  "deleted",
+  "restored",
+  "shared",
+  "unshared",
+  "attached",
+  "detached",
+] as const;
+// A task's own columns, by their names in the API, and a share's permission
+export const taskEventFields = [
+  "title",
+  "description",
+  "status",
+  "dueDate",
+  "assigneeId",
+  "categoryId",
+  "permission",
+] as const;
+
+/** What happened to a task, by whom and when: one row per change, never edited. */
+export const taskEvents = sqliteTable(
+  "task_events",
+  {
+    // In the order they were written, which breaks a tie between two at the same time
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    taskId: string("task_id"),
+    subtaskId: nullableString("subtask_id"),
+    // The history outlives its people's accounts, as "Someone"
+    userId: nullableFk("user_id", () => users.id, { onDelete: "set null" }),
+    kind: oneOf("kind", taskEventKinds),
+    field: nullableOneOf("field", taskEventFields),
+    before: nullableString("before"),
+    after: nullableString("after"),
+    aboutUserId: nullableFk("about_user_id", () => users.id, { onDelete: "set null" }),
+    attachmentId: nullableFk("attachment_id", () => attachments.id, { onDelete: "cascade" }),
+    at: string("at"),
+    // Only for task_event_on_top_level_task, never sent
+    onTopLevel: integer("on_top_level").generatedAlwaysAs(sql`1`, { mode: "virtual" }),
+  },
+  (t) => [
+    // A subtask's history is its parent's, as its conversation is
+    foreignKey({
+      name: "task_event_on_top_level_task",
+      columns: [t.taskId, t.onTopLevel],
+      foreignColumns: [tasks.id, tasks.topLevel],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "task_event_subtask_of_task",
+      columns: [t.subtaskId, t.taskId],
+      foreignColumns: [tasks.id, tasks.parentId],
+    }).onDelete("cascade"),
+    check("task_event_field_only_changed", sql`(${t.kind} = 'changed') = (${t.field} IS NOT NULL)`),
+    check(
+      "task_event_values_only_changed",
+      sql`${t.kind} = 'changed' OR (${t.before} IS NULL AND ${t.after} IS NULL)`,
+    ),
+    check(
+      "task_event_about_someone",
+      sql`${t.aboutUserId} IS NULL OR ${t.kind} IN ('sent', 'shared', 'unshared')
+        OR ${t.field} = 'permission'`,
+    ),
+    check(
+      "task_event_attachment_only_files",
+      sql`(${t.attachmentId} IS NOT NULL) = (${t.kind} IN ('attached', 'detached'))`,
+    ),
+    atMost("task_event_before_length", t.before, MAX_TEXT),
+    atMost("task_event_after_length", t.after, MAX_TEXT),
+    // A retried add mustn't record it twice
+    uniqueIndex("task_events_created_once_idx")
+      .on(t.taskId, sql`coalesce(${t.subtaskId}, '')`)
+      .where(sql`${t.kind} IN ('created', 'sent')`),
+    index("task_events_task_idx").on(t.taskId, t.at),
+    index("task_events_subtask_idx").on(t.subtaskId),
+    index("task_events_user_idx").on(t.userId),
+    index("task_events_about_user_idx").on(t.aboutUserId),
+    index("task_events_attachment_idx").on(t.attachmentId),
+  ],
+);
+
 // Only an extension subscription (userVisibleOnly: false) may receive pushes that show nothing.
 export const pushSubscriptionKinds = ["web", "extension"] as const;
 
@@ -478,6 +563,7 @@ export const relations = defineRelations(
     notes,
     messages,
     threadReads,
+    taskEvents,
     attachments,
     categories,
     pushSubscriptions,
@@ -584,6 +670,29 @@ export const relations = defineRelations(
         from: r.messages.taskId,
         to: r.tasks.id,
         optional: false,
+      }),
+    },
+    taskEvents: {
+      task: r.one.tasks({
+        from: r.taskEvents.taskId,
+        to: r.tasks.id,
+        optional: false,
+      }),
+      subtask: r.one.tasks({
+        from: r.taskEvents.subtaskId,
+        to: r.tasks.id,
+      }),
+      user: r.one.users({
+        from: r.taskEvents.userId,
+        to: r.users.id,
+      }),
+      aboutUser: r.one.users({
+        from: r.taskEvents.aboutUserId,
+        to: r.users.id,
+      }),
+      attachment: r.one.attachments({
+        from: r.taskEvents.attachmentId,
+        to: r.attachments.id,
       }),
     },
     threadReads: {

@@ -31,14 +31,17 @@ beforeAll(async () => {
   for (const id of ["alice", "bob", "carol"])
     await userRepo.insert({ id, name: id, username: id, passwordHash: "x" });
   const task = (id: string, userId: string, title: string, status: "todo" | "done" = "todo") =>
-    taskRepo.insert({ id, userId, title, status, createdAt: LONG_AGO, updatedAt: LONG_AGO });
+    taskRepo.insert(
+      { id, userId, title, status, createdAt: LONG_AGO, updatedAt: LONG_AGO },
+      "alice",
+    );
   await task("milk", "alice", "Milk");
   await task("eggs", "alice", "Eggs");
   await task("bread", "alice", "Bread");
   await task("already", "alice", "Already", "done");
   await task("carols", "carol", "Carol's");
   for (const taskId of ["milk", "eggs", "bread", "already"])
-    await taskShareRepo.insert({ id: `share-${taskId}`, taskId, sharedWithUserId: "bob" });
+    await taskShareRepo.insert({ id: `share-${taskId}`, taskId, sharedWithUserId: "bob" }, "alice");
 });
 
 test("ticking several tells each person once, and refuses only the tasks it can't change", async () => {
@@ -79,15 +82,21 @@ describe("an edit to a shared task", () => {
     });
 
   beforeAll(async () => {
-    await taskRepo.insert({
-      id: "tea",
-      userId: "alice",
-      title: "Tea",
-      description: "Green",
-      createdAt: LONG_AGO,
-      updatedAt: LONG_AGO,
-    });
-    await taskShareRepo.insert({ id: "share-tea", taskId: "tea", sharedWithUserId: "bob" });
+    await taskRepo.insert(
+      {
+        id: "tea",
+        userId: "alice",
+        title: "Tea",
+        description: "Green",
+        createdAt: LONG_AGO,
+        updatedAt: LONG_AGO,
+      },
+      "alice",
+    );
+    await taskShareRepo.insert(
+      { id: "share-tea", taskId: "tea", sharedWithUserId: "bob" },
+      "alice",
+    );
   });
 
   test("tells no one when it sends back what's stored", async () => {
@@ -115,14 +124,20 @@ describe("an edit to a shared task", () => {
 });
 
 test("someone a task is shared with can't assign it to their own contact, who can't see it", async () => {
-  await taskRepo.insert({
-    id: "bobs",
-    userId: "bob",
-    title: "Bob's",
-    createdAt: LONG_AGO,
-    updatedAt: LONG_AGO,
-  });
-  await taskShareRepo.insert({ id: "share-bobs", taskId: "bobs", sharedWithUserId: "alice" });
+  await taskRepo.insert(
+    {
+      id: "bobs",
+      userId: "bob",
+      title: "Bob's",
+      createdAt: LONG_AGO,
+      updatedAt: LONG_AGO,
+    },
+    "bob",
+  );
+  await taskShareRepo.insert(
+    { id: "share-bobs", taskId: "bobs", sharedWithUserId: "alice" },
+    "alice",
+  );
   await inviteTokenRepo.consume(await inviteTokenRepo.create("alice", hoursFromNow(1)), "carol");
   vi.mocked(sendNotification).mockClear();
 

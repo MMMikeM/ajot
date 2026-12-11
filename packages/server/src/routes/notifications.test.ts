@@ -58,12 +58,15 @@ beforeEach(async () => {
   tasksOf = people.map((id) => `${id}-task`);
   for (const id of people) {
     await userRepo.insert({ id, name: id, username: id, passwordHash: "x" });
-    await taskRepo.insert({
-      id: `${id}-task`,
-      userId: id,
-      title: "Overdue",
-      dueDate: "2026-01-01",
-    });
+    await taskRepo.insert(
+      {
+        id: `${id}-task`,
+        userId: id,
+        title: "Overdue",
+        dueDate: "2026-01-01",
+      },
+      id,
+    );
   }
 });
 

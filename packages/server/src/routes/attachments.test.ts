@@ -25,7 +25,8 @@ const { sqlite, me, bucket } = await vi.hoisted(async () => {
 vi.mock("../db/client", async () => {
   const { drizzle } = await import("drizzle-orm/node-sqlite");
   const { relations } = await import("../db/schema");
-  return { db: drizzle({ client: sqlite, relations }), inTransaction: vi.fn() };
+  const db = drizzle({ client: sqlite, relations });
+  return { db, inTransaction: (run: (tx: typeof db) => unknown) => run(db) };
 });
 vi.mock("../auth", () => ({ extractToken: () => "token", validateSession: async () => me.id }));
 vi.mock("../broadcast", () => ({

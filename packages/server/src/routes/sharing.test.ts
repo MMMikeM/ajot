@@ -168,6 +168,7 @@ describe("who sent a task", () => {
     expect(res.status).toBe(200);
     expect(taskRepo.insertSent).toHaveBeenCalledWith(
       expect.objectContaining({ userId: "bob", sentById: "alice" }),
+      "alice",
     );
   });
 

@@ -56,12 +56,15 @@ describe("nextSortOrder", () => {
       sortOrder: "a5",
       updatedAt: BEFORE_THE_DELETE,
     });
-    await taskShareRepo.insert({
-      id: "s",
-      taskId: "bobs",
-      sharedWithUserId: "alice",
-      permission: "edit",
-    });
+    await taskShareRepo.insert(
+      {
+        id: "s",
+        taskId: "bobs",
+        sharedWithUserId: "alice",
+        permission: "edit",
+      },
+      "alice",
+    );
 
     expect((await taskRepo.nextSortOrder("alice")) > "a5").toBe(true);
   });
@@ -71,16 +74,24 @@ describe("a malformed sortOrder a client sends", () => {
   test("is left out of an update, which still goes through", async () => {
     await addTask("t", "a0");
 
-    const row = await taskRepo.update("t", "2026-01-01T10:00:00.000Z", {
-      title: "Renamed",
-      sortOrder: "a10",
-    });
+    const row = await taskRepo.update(
+      "t",
+      "2026-01-01T10:00:00.000Z",
+      {
+        title: "Renamed",
+        sortOrder: "a10",
+      },
+      "alice",
+    );
 
     expect(row).toMatchObject({ title: "Renamed", sortOrder: "a0" });
   });
 
   test("is left out of an insert, which sorts first", async () => {
-    const row = await taskRepo.insert({ id: "t", userId: "alice", title: "t", sortOrder: "a10" });
+    const row = await taskRepo.insert(
+      { id: "t", userId: "alice", title: "t", sortOrder: "a10" },
+      "alice",
+    );
 
     expect(row.sortOrder).toBeNull();
   });
@@ -98,14 +109,14 @@ describe("restore", () => {
     const at = new Date(Date.parse(deletedAt) + 1).toISOString();
     // The server stores no stamp ahead of its own clock, so the edit has to come after it too
     while (new Date().toISOString() <= at) await new Promise((resolve) => setTimeout(resolve, 1));
-    return taskRepo.update("t", at, { title: "Edited after the delete" });
+    return taskRepo.update("t", at, { title: "Edited after the delete" }, "alice");
   };
 
   test("with the task's own stamp, an edit made after the delete still wins", async () => {
     await addTask("t", "a0");
-    const { task: deleted } = await taskRepo.remove("t");
+    const { task: deleted } = await taskRepo.remove("t", "alice");
 
-    const restored = await taskRepo.restore("t", BEFORE_THE_DELETE);
+    const restored = await taskRepo.restore("t", BEFORE_THE_DELETE, "alice");
 
     expect(restored.deletedAt).toBeNull();
     expect(restored.updatedAt).toBe(deleted.updatedAt);
@@ -116,11 +127,11 @@ describe("restore", () => {
 
   test("restamped at the Undo, it turns that edit away", async () => {
     await addTask("t", "a0");
-    const { task: deleted } = await taskRepo.remove("t");
+    const { task: deleted } = await taskRepo.remove("t", "alice");
     await new Promise((resolve) => setTimeout(resolve, 5));
     const undoneAt = new Date().toISOString();
 
-    await taskRepo.restore("t", undoneAt);
+    await taskRepo.restore("t", undoneAt, "alice");
 
     await expect(editAfterTheDelete(deleted.updatedAt)).rejects.toThrow(StaleUpdateError);
     const row = await db.query.tasks.findFirst({ where: { id: "t" } });
@@ -141,22 +152,25 @@ describe("a subtask's restore", () => {
   });
 
   test("is refused while its parent is deleted, where it would be shown nowhere", async () => {
-    await taskRepo.remove("parent");
+    await taskRepo.remove("parent", "alice");
 
-    await expect(taskRepo.restore("sub", BEFORE_THE_DELETE)).rejects.toHaveProperty(
+    await expect(taskRepo.restore("sub", BEFORE_THE_DELETE, "alice")).rejects.toHaveProperty(
       ...refusedByAForeignKey,
     );
     // A retried create gets the deleted row back as it is, rather than restoring it
-    await taskRepo.insert({ id: "sub", userId: "alice", parentId: "parent", title: "Re-added" });
+    await taskRepo.insert(
+      { id: "sub", userId: "alice", parentId: "parent", title: "Re-added" },
+      "alice",
+    );
     const sub = await db.query.tasks.findFirst({ where: { id: "sub" } });
     expect(sub?.deletedAt).not.toBeNull();
   });
 
   test("goes through once Undo has restored the parent first", async () => {
-    await taskRepo.remove("parent");
+    await taskRepo.remove("parent", "alice");
 
-    await taskRepo.restore("parent", BEFORE_THE_DELETE);
-    const sub = await taskRepo.restore("sub", BEFORE_THE_DELETE);
+    await taskRepo.restore("parent", BEFORE_THE_DELETE, "alice");
+    const sub = await taskRepo.restore("sub", BEFORE_THE_DELETE, "alice");
 
     expect(sub.deletedAt).toBeNull();
   });
@@ -174,7 +188,7 @@ describe("sharing again with the same person", () => {
     await addTask("t", "a0");
   });
   const shareWithBob = (id: string, permission: "view" | "edit") =>
-    taskShareRepo.insert({ id, taskId: "t", sharedWithUserId: "bob", permission });
+    taskShareRepo.insert({ id, taskId: "t", sharedWithUserId: "bob", permission }, "alice");
 
   test("the first time adds it", async () => {
     expect(await shareWithBob("first", "view")).toMatchObject({
@@ -211,7 +225,7 @@ describe("filing a share", () => {
   beforeEach(async () => {
     await db.insert(users).values({ id: "bob", name: "Bob", username: "bob", passwordHash: "x" });
     await addTask("t", "a0");
-    await taskShareRepo.insert({ id: "s", taskId: "t", sharedWithUserId: "bob" });
+    await taskShareRepo.insert({ id: "s", taskId: "t", sharedWithUserId: "bob" }, "alice");
   });
 
   test("files it while the task is live", async () => {
@@ -219,17 +233,17 @@ describe("filing a share", () => {
   });
 
   test("is refused once the task is deleted, as if it weren't shared", async () => {
-    await taskRepo.remove("t");
+    await taskRepo.remove("t", "alice");
     await expect(taskShareRepo.updateCategory("t", "bob", null)).rejects.toThrow(NotFoundError);
     expect(await taskShareRepo.listForTasks(["t"])).toEqual([]);
   });
 });
 
 test("a create retried after the task was deleted leaves it deleted", async () => {
-  await taskRepo.insert({ id: "gone", userId: "alice", title: "Gone" });
-  await taskRepo.remove("gone");
+  await taskRepo.insert({ id: "gone", userId: "alice", title: "Gone" }, "alice");
+  await taskRepo.remove("gone", "alice");
 
-  const retried = await taskRepo.insert({ id: "gone", userId: "alice", title: "Gone" });
+  const retried = await taskRepo.insert({ id: "gone", userId: "alice", title: "Gone" }, "alice");
 
   expect(retried.deletedAt).not.toBeNull();
 });
