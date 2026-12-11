@@ -35,9 +35,10 @@ const bread = { id: "t2", model: "tasks", action: "update", name: "Bread" } as c
 
 test("changes say what changed, and by whom when it wasn't you", () => {
   expect(listed({ type: "changes", changed: [milk], more: 0 })).toMatchObject({
-    title: "Ajot",
-    body: 'Added "Milk"',
+    title: "Synced",
+    body: "1 change",
   });
+  expect(listed({ type: "changes", changed: [milk, bread], more: 3 }).body).toBe("5 changes");
   expect(
     listed({
       type: "changes",
@@ -55,7 +56,7 @@ test("changes say what changed, and by whom when it wasn't you", () => {
 
 test("a change listed shows beside the rest, grouped", () => {
   const listing = listed({ type: "changes", changed: [milk], more: 0 });
-  expect(after(completed("A"), listing).body).toBe('Added "Milk"\nChrys: Completed "A"');
+  expect(after(completed("A"), listing).body).toBe('Synced: 1 change\nChrys: Completed "A"');
 });
 
 test("changes list what the notification they replace did, grouped or not", () => {
@@ -65,7 +66,8 @@ test("changes list what the notification they replace did, grouped or not", () =
     changed: [bread, { ...milk, action: "update" }],
     more: 0,
   });
-  const merged = 'Added "Milk" · edited "Bread"';
+  // The same task changed again is still one change
+  const merged = "2 changes";
 
   expect(withEarlierShown(next, [{ url: "/", changes: first.changes }]).body).toBe(merged);
   expect(withEarlierShown(next, [{ group: after(completed("A"), first).group }]).body).toBe(merged);
@@ -74,8 +76,8 @@ test("changes list what the notification they replace did, grouped or not", () =
   const theirs = listed({ type: "changes", changed: [{ ...bread, by: "Sam" }], more: 0 });
   const mine = listed({ type: "changes", changed: [bread], more: 0 });
   expect(withEarlierShown(mine, [{ url: "/", changes: theirs.changes }])).toMatchObject({
-    title: "Ajot",
-    body: 'Edited "Bread"',
+    title: "Synced",
+    body: "1 change",
   });
 });
 
