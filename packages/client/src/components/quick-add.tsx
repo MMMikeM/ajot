@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { Check, ImagePlus, SquareArrowOutUpRight } from "lucide-react";
-import { MAX_TEXT, MAX_TITLE } from "@newtab-todo/shared/field-limits";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Check, ImagePlus, SquareArrowOutUpRight, UserPlus } from "lucide-react";
+import { MAX_SHARES_ON_ADD, MAX_TEXT, MAX_TITLE } from "@newtab-todo/shared/field-limits";
+import { PersonChip, ShareSuggestions } from "~/components/task/share-picks";
+import { suggestionsFor } from "~/components/task/mention";
 import { Button } from "~/components/ui/button";
 import { ColorDot } from "~/components/ui/color-dot";
 import { Textarea } from "~/components/ui/field";
-import { InitialsAvatar } from "~/components/ui/initials-avatar";
 import { TogglePill } from "~/components/ui/toggle-pill";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "~/components/ui/select";
 import { autoGrow } from "~/lib/auto-grow";
@@ -13,28 +14,13 @@ import { ext, getStoredSession } from "~/lib/ext";
 import { MSG_POPUP_ADD, type PopupAdd, type PopupReply } from "~/lib/popup-message";
 import { titleWithoutSite } from "~/lib/page-title";
 import { mayReadImages, readPageMeta } from "~/lib/page-meta";
-import type { ShareDestination } from "~/lib/share-store";
+import { shareWithAll, type WhereItGoes } from "~/lib/share-store";
 import { OWNER_KEY, openSnapshotDb, readSnapshot } from "~/lib/snapshot-store";
-import type { Category, Contact } from "~/lib/types";
+import type { Category, Contact, Taggable } from "~/lib/types";
 
-type Choice = {
-  value: string;
-  to: ShareDestination;
-  label: string;
-  /** What the page's toast says once it's in. */
-  done: string;
-  group?: "share" | "send";
-  dot?: string;
-  person?: { id: string; name: string };
-};
+type Choice = { value: string; to: WhereItGoes; label: string; dot?: string };
 
-const INBOX: Choice = {
-  value: "inbox",
-  to: { kind: "inbox" },
-  label: "Inbox",
-  done: "Added to Inbox",
-  dot: INBOX_COLOR,
-};
+const INBOX: Choice = { value: "inbox", to: { kind: "inbox" }, label: "Inbox", dot: INBOX_COLOR };
 
 const LAST_CHOICE_KEY = "ajot-popup-destination";
 
@@ -54,42 +40,30 @@ const keepLastChoice = (value: string) => {
   }
 };
 
-/** Where a page can go: the lists and people the background last saved for this account. */
-const loadChoices = async (userId: string | null): Promise<Choice[]> => {
+type Choices = { lists: Choice[]; people: Taggable[] };
+
+const ONLY_INBOX: Choices = { lists: [INBOX], people: [] };
+
+/** Where a page can go and who it can be shared with, as the background last saved them. */
+const loadChoices = async (userId: string | null): Promise<Choices> => {
   const db = await openSnapshotDb();
   try {
     const saved = await readSnapshot(db, [OWNER_KEY, "categories", "contacts"]);
-    if (!userId || saved.get(OWNER_KEY) !== userId) return [INBOX];
+    if (!userId || saved.get(OWNER_KEY) !== userId) return ONLY_INBOX;
     const lists = (saved.get("categories") as Category[] | undefined) ?? [];
-    const people = ((saved.get("contacts") as Contact[] | undefined) ?? []).map(
-      (contact) => contact.contactUser,
-    );
-    return [
-      INBOX,
-      ...lists.map((list) => ({
-        value: `list:${list.id}`,
-        to: { kind: "list", categoryId: list.id } as const,
-        label: list.name,
-        done: `Added to ${list.name}`,
-        dot: list.color ?? undefined,
-      })),
-      ...people.map((person) => ({
-        value: `share:${person.username}`,
-        to: { kind: "share", username: person.username } as const,
-        label: person.name,
-        done: `Added and shared with ${person.name}`,
-        group: "share" as const,
-        person,
-      })),
-      ...people.map((person) => ({
-        value: `send:${person.id}`,
-        to: { kind: "send", recipientId: person.id } as const,
-        label: person.name,
-        done: `Sent to ${person.name}`,
-        group: "send" as const,
-        person,
-      })),
-    ];
+    const contacts = (saved.get("contacts") as Contact[] | undefined) ?? [];
+    return {
+      lists: [
+        INBOX,
+        ...lists.map((list) => ({
+          value: `list:${list.id}`,
+          to: { kind: "list", categoryId: list.id } as const,
+          label: list.name,
+          dot: list.color ?? undefined,
+        })),
+      ],
+      people: contacts.map(({ contactUser: { id, name, username } }) => ({ id, name, username })),
+    };
   } finally {
     db.close();
   }
@@ -102,22 +76,21 @@ const activeTab = async (): Promise<ActiveTab> => {
   return { id: tab?.id, title: tab?.title ?? "", url: tab?.url ?? "" };
 };
 
-const GROUP_LABELS = { share: "Share with", send: "Send to" } as const;
+const NAMED_IN_FULL = 3;
 
-const ChoiceFace = ({ choice }: { choice: Choice }) =>
-  choice.person ? (
-    <InitialsAvatar name={choice.person.name} userId={choice.person.id} />
-  ) : (
-    <ColorDot color={choice.dot} />
-  );
+const namesOf = (people: Taggable[]) => {
+  const names = people.map((person) => person.name);
+  if (names.length > NAMED_IN_FULL) {
+    const others = names.length - (NAMED_IN_FULL - 1);
+    return `${names.slice(0, NAMED_IN_FULL - 1).join(", ")} and ${others} others`;
+  }
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+};
 
-const triggerLabel = (choice: Choice) =>
-  choice.group ? `${GROUP_LABELS[choice.group]} ${choice.label}` : choice.label;
-
-const submitLabel = (choice: Choice) => {
-  if (choice.to.kind === "share") return "Add and share";
-  if (choice.to.kind === "send") return "Send";
-  return "Add";
+/** What the page's toast says once it's in, such as "Added to Work and shared with Sarah". */
+const doneMessage = (choice: Choice, people: Taggable[]) => {
+  const added = `Added to ${choice.label}`;
+  return people.length > 0 ? `${added} and shared with ${namesOf(people)}` : added;
 };
 
 const WherePicker = ({
@@ -135,51 +108,163 @@ const WherePicker = ({
       const chosen = choices.find((c) => c.value === value);
       if (chosen) onChoose(chosen);
     }}
-    items={choices.map((c) => ({ value: c.value, label: triggerLabel(c) }))}
+    items={choices.map((c) => ({ value: c.value, label: c.label }))}
   >
     <SelectTrigger
       variant="underline"
       aria-label="Where it goes"
       className="h-9 min-w-0 gap-2 rounded-md border-0 py-0 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:text-foreground"
     >
-      <ChoiceFace choice={choice} />
+      <ColorDot color={choice.dot} />
       <span dir="auto" className="truncate">
-        {triggerLabel(choice)}
+        {choice.label}
       </span>
     </SelectTrigger>
     <SelectContent className="max-h-[min(var(--available-height),18rem)]">
-      {choices.map((c, i) => (
-        <div key={c.value}>
-          {c.group && choices[i - 1]?.group !== c.group && (
-            <p className="px-3 pt-3 pb-1 text-xs font-medium tracking-wide text-hint uppercase">
-              {GROUP_LABELS[c.group]}
-            </p>
-          )}
-          <SelectItem value={c.value}>
-            <span className="flex min-w-0 items-center gap-2.5">
-              <ChoiceFace choice={c} />
-              <span dir="auto" className="truncate">
-                {c.label}
-              </span>
+      {choices.map((c) => (
+        <SelectItem key={c.value} value={c.value}>
+          <span className="flex min-w-0 items-center gap-2.5">
+            <ColorDot color={c.dot} />
+            <span dir="auto" className="truncate">
+              {c.label}
             </span>
-          </SelectItem>
-        </div>
+          </span>
+        </SelectItem>
       ))}
     </SelectContent>
   </Select>
 );
 
+/**
+ * Who the page is shared with as it's added. Its suggestions open in the flow, under the row: a
+ * toolbar popup is only as tall as its page, and would clip a list floating past its foot.
+ */
+const ShareRow = ({
+  people,
+  picked,
+  onPick,
+  onUnpick,
+}: {
+  people: Taggable[];
+  picked: Taggable[];
+  onPick: (person: Taggable) => void;
+  onUnpick: (person: Taggable) => void;
+}) => {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  // Enter picks only someone typed or arrowed to; otherwise it adds the page
+  const [chosen, setChosen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listId = useId();
+
+  const full = picked.length >= MAX_SHARES_ON_ADD;
+  const suggestions =
+    open && !full ? suggestionsFor(people, query.trim().toLowerCase(), picked) : [];
+  const showing = suggestions.length > 0;
+  const activeIndex = Math.min(active, suggestions.length - 1);
+
+  const show = () => {
+    setOpen(true);
+    setActive(0);
+    setChosen(false);
+  };
+
+  // Closed after each pick, so the buttons below stay where they were for the next click
+  const pick = (person: Taggable) => {
+    onPick(person);
+    setQuery("");
+    setOpen(false);
+  };
+
+  const unpick = (person: Taggable) => {
+    onUnpick(person);
+    inputRef.current?.focus();
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    const input = e.currentTarget;
+    if (e.key === "Backspace" && !input.value && picked.length > 0) {
+      e.preventDefault();
+      onUnpick(picked.at(-1)!);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!showing) return show();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setActive((activeIndex + step + suggestions.length) % suggestions.length);
+      setChosen(true);
+    } else if (e.key === "Enter" && (chosen || query.trim())) {
+      e.preventDefault();
+      if (showing) pick(suggestions[activeIndex]!);
+    } else if (e.key === "Escape" && showing) {
+      // Closes the list, not the popup
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+    }
+  };
+
+  return (
+    <div className="mt-3">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {picked.map((person) => (
+          <PersonChip key={person.id} person={person} onRemove={unpick} />
+        ))}
+        {!full && (
+          <label className="flex h-7 min-w-24 flex-1 items-center gap-1.5 text-sm text-hint focus-within:text-foreground">
+            <UserPlus aria-hidden="true" className="size-4 shrink-0" />
+            <input
+              ref={inputRef}
+              type="text"
+              aria-label="Share with"
+              placeholder="Share"
+              autoComplete="off"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                show();
+              }}
+              onKeyDown={onKeyDown}
+              onFocus={show}
+              onClick={() => !open && show()}
+              onBlur={() => setOpen(false)}
+              role="combobox"
+              aria-expanded={showing}
+              aria-controls={showing ? listId : undefined}
+              aria-autocomplete="list"
+              aria-activedescendant={showing ? `${listId}-${activeIndex}` : undefined}
+              className="h-full min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-hint"
+            />
+          </label>
+        )}
+      </div>
+      {showing && (
+        <ShareSuggestions
+          listId={listId}
+          people={suggestions}
+          activeIndex={activeIndex}
+          onActive={setActive}
+          onPick={pick}
+          className="mt-1.5"
+        />
+      )}
+    </div>
+  );
+};
+
 const openAjot = () =>
   void ext.tabs.create({ url: ext.runtime.getURL("index.html") }).then(() => window.close());
 
-/** The toolbar popup: the page open in this tab, as a task, to the Inbox, a list or a person. */
+/** The toolbar popup: the page open in this tab, as a task, to the Inbox or a list, and shared. */
 export function QuickAdd() {
   const [signedIn, setSignedIn] = useState<boolean>();
   const [tab, setTab] = useState<ActiveTab>();
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
-  const [choices, setChoices] = useState<Choice[]>([INBOX]);
+  const [choices, setChoices] = useState<Choices>(ONLY_INBOX);
   const [choice, setChoice] = useState<Choice>(INBOX);
+  const [picked, setPicked] = useState<Taggable[]>([]);
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [picture, setPicture] = useState<{ src: string; attach: boolean }>();
@@ -210,11 +295,11 @@ export function QuickAdd() {
       if (!session) return;
       const loaded = await loadChoices(session.userId).catch((err: unknown) => {
         console.error("[popup] couldn't read the saved lists:", err);
-        return [INBOX];
+        return ONLY_INBOX;
       });
       setChoices(loaded);
       const last = readLastChoice();
-      setChoice(loaded.find((c) => c.value === last) ?? INBOX);
+      setChoice(loaded.lists.find((c) => c.value === last) ?? INBOX);
     })();
   }, []);
 
@@ -229,9 +314,9 @@ export function QuickAdd() {
       tabId: tab?.id,
       title: trimmed,
       description: details.trim() || null,
-      to: choice.to,
-      picture: picture?.attach && choice.to.kind !== "send" ? picture.src : null,
-      done: choice.done,
+      to: { ...choice.to, shareWith: shareWithAll(picked.map((person) => person.id)) },
+      picture: picture?.attach ? picture.src : null,
+      done: doneMessage(choice, picked),
       open,
     };
     try {
@@ -281,7 +366,7 @@ export function QuickAdd() {
     <main className="flex min-h-76 w-90 flex-col px-5 pt-3 pb-4">
       <form onSubmit={submit} className="flex flex-1 flex-col">
         <div className="-ml-0.5 flex items-center justify-between gap-3">
-          <WherePicker choices={choices} choice={choice} onChoose={setChoice} />
+          <WherePicker choices={choices.lists} choice={choice} onChoose={setChoice} />
           <span className="font-display text-xs tracking-wordmark text-hint uppercase">Ajot</span>
         </div>
 
@@ -317,7 +402,7 @@ export function QuickAdd() {
           className="max-h-36 border-transparent py-1.5 text-sm wrap-anywhere text-muted-foreground md:text-sm"
         />
 
-        {picture && choice.to.kind !== "send" && (
+        {picture && (
           <div className="mt-3 flex items-center gap-3">
             <img
               src={picture.src}
@@ -340,6 +425,15 @@ export function QuickAdd() {
           </div>
         )}
 
+        {choices.people.length > 0 && (
+          <ShareRow
+            people={choices.people}
+            picked={picked}
+            onPick={(person) => setPicked((people) => [...people, person])}
+            onUnpick={(person) => setPicked((people) => people.filter((p) => p.id !== person.id))}
+          />
+        )}
+
         {failed && (
           <p role="alert" className="mt-2 text-sm text-destructive">
             Ajot couldn't save it on this device. Try again.
@@ -352,13 +446,19 @@ export function QuickAdd() {
             variant="subtle"
             bleed="start"
             disabled={!title.trim() || sending}
+            // Keeps the share field's suggestions open, so the button stays under the pointer
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => void send(true)}
           >
             <SquareArrowOutUpRight data-icon="inline-start" />
             Edit in Ajot
           </Button>
-          <Button type="submit" disabled={!title.trim() || sending}>
-            {submitLabel(choice)}
+          <Button
+            type="submit"
+            disabled={!title.trim() || sending}
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            {picked.length > 0 ? "Add and share" : "Add"}
           </Button>
         </div>
       </form>

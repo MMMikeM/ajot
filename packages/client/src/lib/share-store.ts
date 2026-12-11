@@ -6,12 +6,33 @@ import { inTransaction, openDb } from "~/lib/idb";
 const DB_NAME = "ajot-shares";
 const STORE = "shares";
 
-/** Where the extension's menu sends a share. Without one, it's an open page's to add and show. */
-export type ShareDestination =
-  | { kind: "inbox" }
-  | { kind: "list"; categoryId: string }
-  | { kind: "share"; username: string }
-  | { kind: "send"; recipientId: string };
+export type WhereItGoes = { kind: "inbox" } | { kind: "list"; categoryId: string };
+
+/** Someone an add is shared with, under the share's id, so every retry asks for the same share. */
+type ShareWith = { id: string; userId: string };
+
+/**
+ * Where the extension's menu or popup files a share, and who it's shared with as it's added.
+ * Without one, it's an open page's to add and show.
+ */
+export type ShareDestination = WhereItGoes & { shareWith?: ShareWith[] };
+
+/** Shares picked for these people now, so a retry of the add can't share twice. */
+export const shareWithAll = (userIds: readonly string[]): ShareWith[] =>
+  userIds.map((userId) => ({ id: crypto.randomUUID(), userId }));
+
+const isShareWith = (share: unknown) =>
+  typeof (share as ShareWith | null)?.id === "string" &&
+  typeof (share as ShareWith).userId === "string";
+
+/** False for what an older build kept, such as a send, which nothing adds any more. */
+export const isDestination = (to: unknown): to is ShareDestination => {
+  const { kind, categoryId, shareWith } = (to ?? {}) as Record<string, unknown>;
+  const filed = kind === "inbox" || (kind === "list" && typeof categoryId === "string");
+  const sharedWith =
+    shareWith === undefined || (Array.isArray(shareWith) && shareWith.every(isShareWith));
+  return filed && sharedWith;
+};
 
 /** A share as kept: its text, and what the menu adds with it, for the account that made it. */
 export type KeptShare = SharedText & {

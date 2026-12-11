@@ -16,6 +16,7 @@ import { showPageToast, type PageToastTone } from "~/lib/page-toast";
 import {
   announceKeptShare,
   keepShare,
+  shareWithAll,
   type KeptShare,
   type ShareDestination,
 } from "~/lib/share-store";
@@ -34,21 +35,15 @@ const OPEN = { id: "open", title: "Add and open in Ajot…", contexts: CONTEXTS 
 
 type DraftId = "selection" | "link" | "image" | "image-link" | "page";
 
-// The target rides in the menu item's id: a list's id, a contact's username or user id
-type DestinationKind = "inbox" | "list" | "share" | "send";
-const DESTINATION_KINDS = new Set<string>([
-  "inbox",
-  "list",
-  "share",
-  "send",
-] satisfies DestinationKind[]);
+// The target rides in the menu item's id: a list's id or a contact's user id
+type DestinationKind = "inbox" | "list" | "share";
+const DESTINATION_KINDS = new Set<string>(["inbox", "list", "share"] satisfies DestinationKind[]);
 type Destination = { kind: DestinationKind; target: string; title: string; done: string };
 type Group = { label?: string; destinations: Destination[] };
 
 /** What was clicked decides what's added: the image, else the link, else the selection, else the page. */
-const draftIdOf = (info: ClickData, kind: DestinationKind): DraftId => {
-  // A sent task is its recipient's, which its sender can't attach a file to
-  if (info.mediaType === "image" && info.srcUrl) return kind === "send" ? "image-link" : "image";
+const draftIdOf = (info: ClickData): DraftId => {
+  if (info.mediaType === "image" && info.srcUrl) return "image";
   if (info.linkUrl) return "link";
   if (info.selectionText) return "selection";
   return "page";
@@ -154,18 +149,9 @@ const fetchDestinations = async ({ api }: ApiClient): Promise<Group[]> => {
       label: "Share with",
       destinations: people.map((p) => ({
         kind: "share",
-        target: p.username,
-        title: p.name,
-        done: `Added and shared with ${p.name}`,
-      })),
-    },
-    {
-      label: "Send to",
-      destinations: people.map((p) => ({
-        kind: "send",
         target: p.id,
         title: p.name,
-        done: `Sent to ${p.name}`,
+        done: `Added and shared with ${p.name}`,
       })),
     },
   ];
@@ -377,9 +363,7 @@ const destinationOf = (kind: DestinationKind, target: string): ShareDestination 
     case "list":
       return { kind, categoryId: target };
     case "share":
-      return { kind, username: target };
-    case "send":
-      return { kind, recipientId: target };
+      return { kind: "inbox", shareWith: shareWithAll([target]) };
   }
 };
 
@@ -394,8 +378,7 @@ const keptFrom = (draft: Draft, to: ShareDestination, userId: string | null): Ke
 const waitingTitle = (to: ShareDestination, error: unknown) => {
   if (error instanceof ApiError && error.status === 401) return "Saved. Sign in to Ajot to add it";
   if (error instanceof ApiError) return "Saved. Ajot adds it once the server answers";
-  if (to.kind === "share") return "Saved. Ajot shares it once you're online";
-  if (to.kind === "send") return "Saved. Ajot sends it once you're online";
+  if (to.shareWith?.length) return "Saved. Ajot shares it once you're online";
   return "Saved. Ajot adds it once you're online";
 };
 
@@ -407,7 +390,7 @@ const handleClick = async (info: ClickData, tab?: browser.tabs.Tab) => {
   if (menuId === OPEN.id) return openInAjot(info, tab);
   const [kind = "", target = ""] = menuId.split("|");
   if (!DESTINATION_KINDS.has(kind)) return;
-  const id = draftIdOf(info, kind as DestinationKind);
+  const id = draftIdOf(info);
   const allowed = id === "image" && info.srcUrl ? askToReadImages(info.srcUrl) : undefined;
   const where = `${id}:${kind}`;
   // Clicks less the menu: and menu-fail: counts are those that ended with no notification
@@ -424,7 +407,7 @@ const handleClick = async (info: ClickData, tab?: browser.tabs.Tab) => {
   if (draft.image && allowed) {
     image = await readImage(session, draft.image, allowed);
     if ("reason" in image) draft = withinLimits(draftFor("image-link", info, tab));
-  } else if (kind !== "send") {
+  } else {
     image = await pagePictureFile(session, await pagePicture(meta));
   }
   return addAndTell({
@@ -476,8 +459,9 @@ const addAndTell = async ({ session, draft, to, where, done, tab, image, onKept 
     }
     case "waiting":
       count(`menu-queued:${where}:${outcome.step}:${reasonOf(outcome.error)}`);
-      // An open Ajot tab adds it to its own lists, so it shows there while the server can't
-      if (to.kind === "inbox" || to.kind === "list") announceKeptShare();
+      // An open Ajot tab adds it to its own lists, so it shows there while the server can't;
+      // sharing it is the background's alone
+      if (!to.shareWith?.length) announceKeptShare();
       return tell(tab, "done", waitingTitle(to, outcome.error), draft.title);
     case "refused":
       count(`menu-fail:${where}:${outcome.step}:${reasonOf(outcome.error)}`);
@@ -510,10 +494,10 @@ const addFromPopup = async (message: PopupAdd, reply: (answer: PopupReply) => vo
     }
     const session = await getStoredSession();
     if (!session) return;
-    const where = `popup:${message.to.kind}`;
-    void recordMetric(`menu-click:${where}`, null);
     const { to, done } = message;
-    const image = to.kind === "send" ? undefined : await pagePictureFile(session, picture);
+    const where = `popup:${to.kind}${to.shareWith?.length ? "-shared" : ""}`;
+    void recordMetric(`menu-click:${where}`, null);
+    const image = await pagePictureFile(session, picture);
     await addAndTell({ session, draft, to, done, where, tab, image, onKept: () => answer(true) });
   } finally {
     answer(false);
