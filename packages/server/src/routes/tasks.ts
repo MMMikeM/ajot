@@ -3,6 +3,7 @@ import { createId } from "@paralleldrive/cuid2";
 import { BadRequestError, ForbiddenError, ONLY_CONTACTS, StaleUpdateError } from "../db/errors";
 import * as taskRepo from "../db/task.repo";
 import * as taskShareRepo from "../db/task-share.repo";
+import * as taskEventRepo from "../db/task-event.repo";
 import * as contactRepo from "../db/contact.repo";
 import * as categoryRepo from "../db/category.repo";
 import { authed, authedRoute } from "../middleware";
@@ -72,6 +73,9 @@ const formatDueDate = (dueDate: string) => {
   return Number.isNaN(day.getTime()) ? dueDate : dueDateFormat.format(day);
 };
 
+// An event's time and id
+const MAX_HISTORY_CURSOR = 2 * MAX_ID;
+
 const NOT_YOUR_LIST = "That list isn't yours.";
 const SUBTASK_GOES_WITH_PARENT = "A subtask goes wherever its parent is.";
 
@@ -119,6 +123,18 @@ export const taskRoutes = authed()
   )
   .openapi(
     authedRoute({
+      method: "get",
+      path: "/:id/history",
+      request: { query: z.object({ before: z.string().max(MAX_HISTORY_CURSOR).optional() }) },
+      responses: { 200: taskEventRepo.pageSchema, 404: true },
+    }),
+    async (c) => {
+      const { task } = await requireTask(c.req.param("id"), c.get("userId"), "see");
+      return c.json(await taskEventRepo.page(task, c.req.valid("query").before), 200);
+    },
+  )
+  .openapi(
+    authedRoute({
       method: "post",
       path: "/",
       request: jsonBody(addSchema),
@@ -148,12 +164,15 @@ export const taskRoutes = authed()
       if (!canUseList) throw new ForbiddenError(NOT_YOUR_LIST);
 
       // An older client doesn't send completedAt
-      const result = await taskRepo.insert({
-        ...taskChangeStamps({ status: data.status }, data.updatedAt),
-        ...data,
-        sortOrder,
+      const result = await taskRepo.insert(
+        {
+          ...taskChangeStamps({ status: data.status }, data.updatedAt),
+          ...data,
+          sortOrder,
+          userId,
+        },
         userId,
-      });
+      );
       // A retry of a create that's since been deleted: nothing to announce or remind about
       if (result.deletedAt) return c.json({ ...result, shares: [] }, 200);
       if (result.dueDate) await notificationQueueRepo.scheduleFirstReminder(result.id);
@@ -163,6 +182,8 @@ export const taskRoutes = authed()
         sharesAsked
           .filter((share) => contacts.has(share.sharedWithUserId))
           .map((share) => ({ ...share, taskId: result.id })),
+        userId,
+        result.createdAt,
       );
       // A retry gets the stored row, which may have been shared or gained subtasks since. Whoever
       // it's shared with is in the audience, so they get it as an insert too
@@ -218,7 +239,7 @@ export const taskRoutes = authed()
       }
 
       if (restoring) {
-        const result = await taskRepo.restore(id, updatedAt);
+        const result = await taskRepo.restore(id, updatedAt, userId);
         // Read again: a task whose list was deleted came back to the Inbox, away from the
         // list's collaborators
         const [row, restoredTo, restoredAttachments] = await Promise.all([
@@ -254,7 +275,7 @@ export const taskRoutes = authed()
         !!toldOfAssignment || (changedNotifiable.length > 0 && othersTold.length > 0);
       const actorNameLookup = notifies ? getUserName(userId) : undefined;
       const moving = "categoryId" in fields ? await reachRepo.read({ taskIds: [id] }) : undefined;
-      const result = await taskRepo.update(id, updatedAt, { ...stamps, ...fields });
+      const result = await taskRepo.update(id, updatedAt, { ...stamps, ...fields }, userId);
       if (moving) await sendReachChanges(c, moving, [id]);
       else broadcast(c, "tasks", "update", result, audience);
       if (task.parentId && stamps.editedAt)
@@ -332,6 +353,7 @@ export const taskRoutes = authed()
           allowed.map((outcome) => outcome.id),
           updatedAt,
           { ...stamps, status },
+          userId,
         )
         .catch((err: unknown) => {
           console.error(`[tasks] couldn't change ${allowed.length} tasks' status:`, err);
@@ -390,7 +412,7 @@ export const taskRoutes = authed()
 
       const { audience } = await requireTask(id, userId, "manage");
 
-      const { task: removed, subtaskIds } = await taskRepo.remove(id);
+      const { task: removed, subtaskIds } = await taskRepo.remove(id, userId);
       broadcastAll(
         c,
         [removed.id, ...subtaskIds].map((removedId) => ({
@@ -428,12 +450,10 @@ export const taskRoutes = authed()
       if (!isContact) throw new BadRequestError("You can only send tasks to your contacts.");
 
       // The recipient owns it, as if they'd added it, so it lands in their Inbox and not the sender's
-      const result = await taskRepo.insertSent({
-        ...data,
-        userId: recipientId,
-        sentById: userId,
-        sortOrder,
-      });
+      const result = await taskRepo.insertSent(
+        { ...data, userId: recipientId, sentById: userId, sortOrder },
+        userId,
+      );
       // As the list sends it, so the recipient's devices can say who sent it, offline too
       broadcast(c, "tasks", "insert", await taskRepo.findListItem(result.id), [recipientId]);
 
@@ -471,12 +491,15 @@ export const taskRoutes = authed()
         share: result,
         added,
         changed,
-      } = await taskShareRepo.insert({
-        id: createId(),
-        taskId: task.id,
-        sharedWithUserId: targetUser.id,
-        permission: data.permission,
-      });
+      } = await taskShareRepo.insert(
+        {
+          id: createId(),
+          taskId: task.id,
+          sharedWithUserId: targetUser.id,
+          permission: data.permission,
+        },
+        userId,
+      );
       if (!changed) return c.json(result, 200);
       await sendReachChanges(c, before, [task.id]);
       // A new permission on a share they already had isn't news to them
@@ -500,11 +523,12 @@ export const taskRoutes = authed()
       responses: { 200: taskShareRepo.responseSchema, 403: true, 404: true },
     }),
     async (c) => {
+      const userId = c.get("userId");
       const share = await taskShareRepo.find(c.req.valid("json").id);
       // Someone who can't see the task gets the same 404 as for a share that doesn't exist
-      await requireTask(share.taskId, c.get("userId"), "manage");
+      await requireTask(share.taskId, userId, "manage");
       const before = await reachRepo.read({ taskIds: [share.taskId] });
-      const result = await taskShareRepo.remove(share.id);
+      const result = await taskShareRepo.remove(share.id, userId);
       await sendReachChanges(c, before, [share.taskId]);
       return c.json(result, 200);
     },

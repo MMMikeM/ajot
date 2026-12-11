@@ -72,11 +72,13 @@ export const categoryRoutes = authed()
     }),
     async (c) => {
       const { id, tasks: taskAction, taskIds } = c.req.valid("json");
-      await requireList(id, c.get("userId"), "manage");
+      const userId = c.get("userId");
+      await requireList(id, userId, "manage");
       const { category, before, changed } = await categoryRepo.removeWithTasks(
         id,
         taskAction,
         taskIds,
+        userId,
       );
       await sendReachChanges(c, before, changed);
       return c.json(category, 200);
@@ -90,8 +92,9 @@ export const categoryRoutes = authed()
     }),
     async (c) => {
       const { id } = c.req.param();
-      await requireList(id, c.get("userId"), "manage", { deleted: true });
-      const { before, changed } = await categoryRepo.restore(id);
+      const userId = c.get("userId");
+      await requireList(id, userId, "manage", { deleted: true });
+      const { before, changed } = await categoryRepo.restore(id, userId);
       await sendReachChanges(c, before, changed);
       const [category] = await categoryRepo.listByIds([id]);
       if (!category) throw new NotFoundError("category", id);
@@ -164,7 +167,7 @@ export const categoryRoutes = authed()
       // A collaborator may leave; only the owner removes someone else
       await requireList(id, userId, targetUserId === userId ? "use" : "manage");
 
-      const { before, left } = await categoryCollaboratorRepo.remove(id, targetUserId, {
+      const { before, left } = await categoryCollaboratorRepo.remove(id, targetUserId, userId, {
         keepForUndo: targetUserId !== userId,
       });
       await sendReachChanges(c, before, [...left.movedTaskIds, ...left.unfiledTaskIds]);
@@ -186,7 +189,7 @@ export const categoryRoutes = authed()
           "You can only share lists with your contacts. Invite them first.",
         );
 
-      const { before, changed } = await categoryCollaboratorRepo.restore(id, targetUserId);
+      const { before, changed } = await categoryCollaboratorRepo.restore(id, targetUserId, userId);
       await sendReachChanges(c, before, changed);
       return c.json({ userId: targetUserId }, 200);
     },

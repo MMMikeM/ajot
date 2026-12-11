@@ -76,7 +76,7 @@ describe("restoring a deleted list", () => {
       { id: "t2", userId: owner, categoryId: "list", title: "Eggs", deletedAt: DELETED_SINCE },
     ]);
 
-    await categoryRepo.restore("list");
+    await categoryRepo.restore("list", owner);
 
     expect(await db.query.categories.findFirst({ where: { id: "list" } })).toMatchObject({
       deletedAt: null,
@@ -100,7 +100,7 @@ describe("restoring a deleted list", () => {
     const listBefore = await db.query.categories.findFirst({ where: { id: "list" } });
     const tasksBefore = await db.query.tasks.findMany();
 
-    await categoryRepo.restore("list");
+    await categoryRepo.restore("list", owner);
 
     expect(await db.query.categories.findFirst({ where: { id: "list" } })).toEqual(listBefore);
     expect(await db.query.tasks.findMany()).toEqual(tasksBefore);
@@ -287,7 +287,9 @@ describe("restoring someone removed from a list", () => {
       removedAt: hoursFromNow(-1.1),
     });
 
-    await expect(categoryCollaboratorRepo.restore("list", collaborator)).rejects.toMatchObject({
+    await expect(
+      categoryCollaboratorRepo.restore("list", collaborator, owner),
+    ).rejects.toMatchObject({
       status: 404,
     });
     expect(await collaboratorIds()).toEqual([]);

@@ -96,12 +96,15 @@ describe("sharing a task as it's added", () => {
 
   test("sent again, tells no one twice and keeps a share changed since", async () => {
     await add("retried", { shares: [{ ...withBob, id: "share-retried" }] });
-    await taskShareRepo.insert({
-      id: "share-retried",
-      taskId: "retried",
-      sharedWithUserId: "bob",
-      permission: "view",
-    });
+    await taskShareRepo.insert(
+      {
+        id: "share-retried",
+        taskId: "retried",
+        sharedWithUserId: "bob",
+        permission: "view",
+      },
+      "alice",
+    );
     vi.mocked(sendNotification).mockClear();
 
     const added = await add("retried", { shares: [{ ...withBob, id: "share-retried" }] });

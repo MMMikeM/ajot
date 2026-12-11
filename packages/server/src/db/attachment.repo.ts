@@ -3,10 +3,12 @@ import type { z } from "@hono/zod-openapi";
 import { createInsertSchema, createSelectSchema } from "drizzle-orm/zod";
 import { isoDatetime } from "@newtab-todo/shared/iso-schema";
 import { MAX_FILE_NAME, MAX_SHORT } from "@newtab-todo/shared/field-limits";
-import { db } from "./client";
+import { now } from "@newtab-todo/shared/iso";
+import { db, inTransaction } from "./client";
 import { attachments, taskAccess } from "./schema";
 import { limited, limitedId } from "./field-limits";
 import { stampsNotAfterNow } from "./stamps";
+import * as taskEventRepo from "./task-event.repo";
 
 export type Insert = typeof attachments.$inferInsert;
 export type Attachment = Omit<typeof attachments.$inferSelect, "purgedAt">;
@@ -126,11 +128,31 @@ export const insertWithinQuota = async (data: Insert, quotaBytes: number) => {
   return row;
 };
 
-export const update = async (id: string, fields: Partial<Insert>) => {
-  const [row] = await db
-    .update(attachments)
-    .set(fields)
-    .where(and(eq(attachments.id, id), isNull(attachments.purgedAt)))
-    .returning(sentColumns);
-  return row;
-};
+const shows = (file: { uploadedAt: string | null; deletedAt: string | null }) =>
+  file.uploadedAt !== null && file.deletedAt === null;
+
+/** A file is in a task's history once it finishes uploading, until it's deleted. */
+export const update = async (id: string, fields: Partial<Insert>, by: string) =>
+  inTransaction(async (tx) => {
+    const before = await tx.query.attachments.findFirst({
+      where: { id },
+      columns: { uploadedAt: true, deletedAt: true },
+      with: { task: { columns: { id: true, parentId: true } } },
+    });
+    const [row] = await tx
+      .update(attachments)
+      .set(fields)
+      .where(and(eq(attachments.id, id), isNull(attachments.purgedAt)))
+      .returning(sentColumns);
+    if (row && before && shows(before) !== shows(row))
+      await taskEventRepo.record(tx, [
+        {
+          ...taskEventRepo.placeOf(before.task),
+          userId: by,
+          kind: shows(row) ? "attached" : "detached",
+          attachmentId: id,
+          at: now(),
+        },
+      ]);
+    return row;
+  });

@@ -3,10 +3,11 @@ import { keyAfter } from "@newtab-todo/shared/sort-order";
 import { keptSortOrder } from "./sort-key";
 import { createInsertSchema, createSelectSchema, createUpdateSchema } from "drizzle-orm/zod";
 import { z } from "@hono/zod-openapi";
-import { db } from "./client";
+import { db, inTransaction } from "./client";
 import { categories, taskAccess, tasks } from "./schema";
 import * as taskShareRepo from "./task-share.repo";
 import * as userRepo from "./user.repo";
+import * as taskEventRepo from "./task-event.repo";
 import { IdTakenError, NotFoundError, StaleUpdateError } from "./errors";
 import { isoDatetime } from "@newtab-todo/shared/iso-schema";
 import { now } from "@newtab-todo/shared/iso";
@@ -158,52 +159,74 @@ const STAMPS = ["updatedAt", "editedAt", "completedAt"] as const;
 // A retried insert gets the stored row back unchanged: the no-op update lets RETURNING yield it.
 // Deleted stays deleted: a create retried after the delete mustn't bring it back (Undo restores
 // through `restore`). An id someone else's task already has updates nothing, so it returns nothing.
-export const insert = async (data: Insert) => {
-  const [row] = await db
-    .insert(tasks)
-    .values({ ...stampsNotAfterNow(data, [...STAMPS]), sortOrder: keptSortOrder(data.sortOrder) })
-    .onConflictDoUpdate({
-      target: tasks.id,
-      set: { updatedAt: sql`${tasks.updatedAt}` },
-      setWhere: eq(tasks.userId, data.userId),
-    })
-    .returning(sentColumns);
-  if (!row) throw new IdTakenError("task", data.id);
-  return row;
-};
+export const insert = async (data: Insert, by: string) =>
+  inTransaction(async (tx) => {
+    const [row] = await tx
+      .insert(tasks)
+      .values({ ...stampsNotAfterNow(data, [...STAMPS]), sortOrder: keptSortOrder(data.sortOrder) })
+      .onConflictDoUpdate({
+        target: tasks.id,
+        set: { updatedAt: sql`${tasks.updatedAt}` },
+        setWhere: eq(tasks.userId, data.userId),
+      })
+      .returning(sentColumns);
+    if (!row) throw new IdTakenError("task", data.id);
+    await taskEventRepo.record(tx, [
+      { ...taskEventRepo.placeOf(row), userId: by, kind: "created", at: row.createdAt },
+    ]);
+    return row;
+  });
 
 // A task sent to someone, which they own. Any id already taken is a conflict, so the sender never
 // gets back a task of the recipient's; the extension's menu, which retries a send with the same id,
 // takes that conflict as its earlier try having landed.
-export const insertSent = async (data: Insert) => {
-  const [row] = await db
-    .insert(tasks)
-    .values(stampsNotAfterNow(data, [...STAMPS]))
-    .onConflictDoNothing()
-    .returning(sentColumns);
-  if (!row) throw new IdTakenError("task", data.id);
-  return row;
-};
+export const insertSent = async (data: Insert, by: string) =>
+  inTransaction(async (tx) => {
+    const [row] = await tx
+      .insert(tasks)
+      .values(stampsNotAfterNow(data, [...STAMPS]))
+      .onConflictDoNothing()
+      .returning(sentColumns);
+    if (!row) throw new IdTakenError("task", data.id);
+    await taskEventRepo.record(tx, [
+      { taskId: row.id, userId: by, kind: "sent", aboutUserId: row.userId, at: row.createdAt },
+    ]);
+    return row;
+  });
 
-export const update = async (id: string, updatedAt: string, fields: Partial<Insert>) => {
-  const [row] = await updateAll([id], updatedAt, fields);
+export const update = async (
+  id: string,
+  updatedAt: string,
+  fields: Partial<Insert>,
+  by: string,
+) => {
+  const [row] = await updateAll([id], updatedAt, fields, by);
   if (!row) throw new StaleUpdateError("task", id);
   return row;
 };
 
 /** In no particular order, leaving out each task changed since `updatedAt` or gone. */
-export const updateAll = async (ids: string[], updatedAt: string, fields: Partial<Insert>) => {
+export const updateAll = async (
+  ids: string[],
+  updatedAt: string,
+  fields: Partial<Insert>,
+  by: string,
+) => {
   if (ids.length === 0) return [];
   const at = notAfterNow(updatedAt);
-  return db
-    .update(tasks)
-    .set({
-      ...stampsNotAfterNow(fields, [...STAMPS]),
-      sortOrder: keptSortOrder(fields.sortOrder),
-      updatedAt: at,
-    })
-    .where(and(inArray(tasks.id, ids), lt(tasks.updatedAt, at)))
-    .returning(sentColumns);
+  return inTransaction((tx) =>
+    taskEventRepo.tracking(tx, ids, by, at, () =>
+      tx
+        .update(tasks)
+        .set({
+          ...stampsNotAfterNow(fields, [...STAMPS]),
+          sortOrder: keptSortOrder(fields.sortOrder),
+          updatedAt: at,
+        })
+        .where(and(inArray(tasks.id, ids), lt(tasks.updatedAt, at)))
+        .returning(sentColumns),
+    ),
+  );
 };
 
 // Leaves updatedAt, the sync clock, alone: a note or subtask changing must not beat a pending
@@ -248,17 +271,22 @@ export const nextSortOrder = async (userId: string) => {
 };
 
 // Bumping updatedAt makes the delete win over older offline edits
-export const remove = async (id: string) => {
-  const at = now();
-  const rows = await db
-    .update(tasks)
-    .set({ deletedAt: at, updatedAt: at })
-    .where(and(or(eq(tasks.id, id), eq(tasks.parentId, id)), isNull(tasks.deletedAt)))
-    .returning(sentColumns);
-  const task = rows.find((row) => row.id === id);
-  if (!task) throw new NotFoundError("task", id);
-  return { task, subtaskIds: rows.filter((row) => row.id !== id).map((row) => row.id) };
-};
+export const remove = async (id: string, by: string) =>
+  inTransaction(async (tx) => {
+    const at = now();
+    const rows = await tx
+      .update(tasks)
+      .set({ deletedAt: at, updatedAt: at })
+      .where(and(or(eq(tasks.id, id), eq(tasks.parentId, id)), isNull(tasks.deletedAt)))
+      .returning(sentColumns);
+    const task = rows.find((row) => row.id === id);
+    if (!task) throw new NotFoundError("task", id);
+    await taskEventRepo.record(
+      tx,
+      rows.map((row) => ({ ...taskEventRepo.placeOf(row), userId: by, kind: "deleted", at })),
+    );
+    return { task, subtaskIds: rows.filter((row) => row.id !== id).map((row) => row.id) };
+  });
 
 // Null when the task's list has been deleted since, so the task comes back in the Inbox
 const liveCategoryId = sql<string | null>`(select ${categories.id} from ${categories}
@@ -268,19 +296,22 @@ const liveCategoryId = sql<string | null>`(select ${categories.id} from ${catego
  * Skips update's stale check: the delete was stamped by the server's clock and the restore by the
  * device's, and a restore always comes after the delete it undoes.
  */
-export const restore = async (id: string, updatedAt: string) => {
-  const [row] = await db
-    .update(tasks)
-    .set({
-      deletedAt: null,
-      categoryId: liveCategoryId,
-      updatedAt: sql`max(${tasks.updatedAt}, ${notAfterNow(updatedAt)})`,
-    })
-    .where(eq(tasks.id, id))
-    .returning(sentColumns);
-  if (!row) throw new NotFoundError("task", id);
-  return row;
-};
+export const restore = async (id: string, updatedAt: string, by: string) =>
+  inTransaction(async (tx) => {
+    const [row] = await taskEventRepo.tracking(tx, [id], by, now(), () =>
+      tx
+        .update(tasks)
+        .set({
+          deletedAt: null,
+          categoryId: liveCategoryId,
+          updatedAt: sql`max(${tasks.updatedAt}, ${notAfterNow(updatedAt)})`,
+        })
+        .where(eq(tasks.id, id))
+        .returning(sentColumns),
+    );
+    if (!row) throw new NotFoundError("task", id);
+    return row;
+  });
 
 export const findListItem = async (id: string) => {
   const row = await db.query.tasks.findFirst({

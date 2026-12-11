@@ -5,6 +5,7 @@ import { categoryCollaborators, removedCollaborators, tasks, taskShares } from "
 import { NotFoundError } from "./errors";
 import { now } from "@newtab-todo/shared/iso";
 import * as reachRepo from "./reach.repo";
+import * as taskEventRepo from "./task-event.repo";
 import { undoableSince } from "./undo-window";
 
 type Membership = { categoryId: string; userId: string };
@@ -30,7 +31,11 @@ export const add = async (categoryId: string, userId: string) => {
  * Whoever leaves a list can't see it any more, so their tasks in it go to their Inbox, hidden ones
  * too so restoring one doesn't put it back there, and their shares filed there are unfiled.
  */
-export const leave = async (tx: Transaction, memberships: Membership[]): Promise<Leaving[]> => {
+export const leave = async (
+  tx: Transaction,
+  memberships: Membership[],
+  by: string,
+): Promise<Leaving[]> => {
   if (memberships.length === 0) return [];
   const theirTasks = await tx.query.tasks.findMany({
     where: { OR: memberships.map(({ categoryId, userId }) => ({ categoryId, userId })) },
@@ -42,16 +47,15 @@ export const leave = async (tx: Transaction, memberships: Membership[]): Promise
     },
     columns: { id: true, taskId: true, categoryId: true, sharedWithUserId: true },
   });
+  const at = now();
+  const theirTaskIds = theirTasks.map((t) => t.id);
   if (theirTasks.length > 0)
-    await tx
-      .update(tasks)
-      .set({ categoryId: null, updatedAt: now() })
-      .where(
-        inArray(
-          tasks.id,
-          theirTasks.map((t) => t.id),
-        ),
-      );
+    await taskEventRepo.tracking(tx, theirTaskIds, by, at, () =>
+      tx
+        .update(tasks)
+        .set({ categoryId: null, updatedAt: at })
+        .where(inArray(tasks.id, theirTaskIds)),
+    );
   if (theirShares.length > 0)
     await tx
       .update(taskShares)
@@ -84,27 +88,23 @@ const listFor = (cases: { when: SQL | undefined; categoryId: string }[]) =>
  * A task or share changed since leave stays where it went: moved back only from the Inbox,
  * refiled only if still unfiled.
  */
-export const rejoin = async (tx: Transaction, leavings: Leaving[]) => {
+export const rejoin = async (tx: Transaction, leavings: Leaving[], by: string) => {
   const moved = leavings.flatMap((l) => l.movedTaskIds.map((id) => ({ ...l, id })));
+  const at = now();
   const unfiled = leavings.flatMap((l) => l.unfiledTaskIds.map((taskId) => ({ ...l, taskId })));
+  const movedIds = moved.map((m) => m.id);
   const movedBack =
     moved.length > 0
-      ? await tx
-          .update(tasks)
-          .set({
-            categoryId: listFor(moved.map((m) => ({ ...m, when: eq(tasks.id, m.id) }))),
-            updatedAt: now(),
-          })
-          .where(
-            and(
-              inArray(
-                tasks.id,
-                moved.map((m) => m.id),
-              ),
-              isNull(tasks.categoryId),
-            ),
-          )
-          .returning({ id: tasks.id })
+      ? await taskEventRepo.tracking(tx, movedIds, by, at, () =>
+          tx
+            .update(tasks)
+            .set({
+              categoryId: listFor(moved.map((m) => ({ ...m, when: eq(tasks.id, m.id) }))),
+              updatedAt: at,
+            })
+            .where(and(inArray(tasks.id, movedIds), isNull(tasks.categoryId)))
+            .returning({ id: tasks.id }),
+        )
       : [];
   const isTheirs = (s: (typeof unfiled)[number]) =>
     and(eq(taskShares.taskId, s.taskId), eq(taskShares.sharedWithUserId, s.userId));
@@ -123,7 +123,12 @@ export const rejoin = async (tx: Transaction, leavings: Leaving[]) => {
  * `keepForUndo` only for the owner removing someone, since Undo putting a leaver's tasks back
  * would undo their own choice.
  */
-export const remove = async (categoryId: string, userId: string, { keepForUndo = false } = {}) =>
+export const remove = async (
+  categoryId: string,
+  userId: string,
+  by: string,
+  { keepForUndo = false } = {},
+) =>
   inTransaction(async (tx) => {
     const before = await reachRepo.read({ listIds: [categoryId] }, tx);
     const [row] = await tx
@@ -136,7 +141,7 @@ export const remove = async (categoryId: string, userId: string, { keepForUndo =
       )
       .returning();
     if (!row) throw new NotFoundError("category collaborator");
-    const [left] = await leave(tx, [row]);
+    const [left] = await leave(tx, [row], by);
     if (keepForUndo) {
       const record = {
         id: row.id,
@@ -159,7 +164,7 @@ export const remove = async (categoryId: string, userId: string, { keepForUndo =
     return { before, left: left! };
   });
 
-export const restore = async (categoryId: string, userId: string) =>
+export const restore = async (categoryId: string, userId: string, by: string) =>
   inTransaction(async (tx) => {
     const record = await tx.query.removedCollaborators.findFirst({
       where: { categoryId, userId, removedAt: { gte: undoableSince() } },
@@ -179,7 +184,7 @@ export const restore = async (categoryId: string, userId: string) =>
       .insert(categoryCollaborators)
       .values({ id: record.id, categoryId, userId, addedAt: record.addedAt })
       .onConflictDoNothing();
-    const changed = await rejoin(tx, [leaving]);
+    const changed = await rejoin(tx, [leaving], by);
     await tx.delete(removedCollaborators).where(eq(removedCollaborators.id, record.id));
     return { before, changed };
   });

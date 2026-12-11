@@ -36,54 +36,62 @@ beforeEach(async () => {
 
 describe("a task stamped far in the future", () => {
   test("by an edit, is stored at the server's time, so the next edit still wins", async () => {
-    await taskRepo.insert({ id: "t", userId: "alice", title: "t", updatedAt: PAST });
+    await taskRepo.insert({ id: "t", userId: "alice", title: "t", updatedAt: PAST }, "alice");
 
-    const ahead = await taskRepo.update("t", FAR_FUTURE, { title: "From the fast clock" });
+    const ahead = await taskRepo.update("t", FAR_FUTURE, { title: "From the fast clock" }, "alice");
     expect(ahead.updatedAt <= now()).toBe(true);
     await wait();
 
-    const next = await taskRepo.update("t", later(), { title: "From the right clock" });
+    const next = await taskRepo.update("t", later(), { title: "From the right clock" }, "alice");
     expect(next.title).toBe("From the right clock");
   });
 
   test("when added, is stored at the server's time", async () => {
-    const added = await taskRepo.insert({
-      id: "t",
-      userId: "alice",
-      title: "t",
-      updatedAt: FAR_FUTURE,
-      editedAt: FAR_FUTURE,
-      completedAt: FAR_FUTURE,
-    });
+    const added = await taskRepo.insert(
+      {
+        id: "t",
+        userId: "alice",
+        title: "t",
+        updatedAt: FAR_FUTURE,
+        editedAt: FAR_FUTURE,
+        completedAt: FAR_FUTURE,
+      },
+      "alice",
+    );
     expect(added.updatedAt <= now()).toBe(true);
     expect(added.editedAt! <= now()).toBe(true);
     expect(added.completedAt! <= now()).toBe(true);
     await wait();
 
-    expect((await taskRepo.update("t", later(), { title: "Edited" })).title).toBe("Edited");
+    expect((await taskRepo.update("t", later(), { title: "Edited" }, "alice")).title).toBe(
+      "Edited",
+    );
     expect(await taskRepo.markEdited("t", later())).toBeDefined();
   });
 
   test("when sent to someone, is stored at the server's time", async () => {
-    const sent = await taskRepo.insertSent({
-      id: "t",
-      userId: "alice",
-      title: "t",
-      updatedAt: FAR_FUTURE,
-    });
+    const sent = await taskRepo.insertSent(
+      {
+        id: "t",
+        userId: "alice",
+        title: "t",
+        updatedAt: FAR_FUTURE,
+      },
+      "alice",
+    );
     expect(sent.updatedAt <= now()).toBe(true);
   });
 
   test("by a restore, is stored at the server's time", async () => {
-    await taskRepo.insert({ id: "t", userId: "alice", title: "t", updatedAt: PAST });
-    await taskRepo.remove("t");
+    await taskRepo.insert({ id: "t", userId: "alice", title: "t", updatedAt: PAST }, "alice");
+    await taskRepo.remove("t", "alice");
 
-    const restored = await taskRepo.restore("t", FAR_FUTURE);
+    const restored = await taskRepo.restore("t", FAR_FUTURE, "alice");
     expect(restored.updatedAt <= now()).toBe(true);
   });
 
   test("by its subtask's edit, is marked edited at the server's time", async () => {
-    await taskRepo.insert({ id: "t", userId: "alice", title: "t", updatedAt: PAST });
+    await taskRepo.insert({ id: "t", userId: "alice", title: "t", updatedAt: PAST }, "alice");
 
     expect((await taskRepo.markEdited("t", FAR_FUTURE))!.editedAt! <= now()).toBe(true);
     await wait();
@@ -92,14 +100,14 @@ describe("a task stamped far in the future", () => {
 });
 
 test("a stamp from the past is kept as the device sent it", async () => {
-  await taskRepo.insert({ id: "t", userId: "alice", title: "t", updatedAt: PAST });
-  expect((await taskRepo.update("t", "2026-01-02T00:00:00.000Z", { title: "x" })).updatedAt).toBe(
-    "2026-01-02T00:00:00.000Z",
-  );
+  await taskRepo.insert({ id: "t", userId: "alice", title: "t", updatedAt: PAST }, "alice");
+  expect(
+    (await taskRepo.update("t", "2026-01-02T00:00:00.000Z", { title: "x" }, "alice")).updatedAt,
+  ).toBe("2026-01-02T00:00:00.000Z");
 });
 
 test("a note stamped far in the future can still be edited", async () => {
-  await taskRepo.insert({ id: "t", userId: "alice", title: "t", updatedAt: PAST });
+  await taskRepo.insert({ id: "t", userId: "alice", title: "t", updatedAt: PAST }, "alice");
   const added = await noteRepo.insert({
     id: "n",
     userId: "alice",

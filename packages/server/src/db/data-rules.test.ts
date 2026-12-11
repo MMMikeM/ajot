@@ -32,6 +32,8 @@ describe("the constraints", async () => {
   sqlite.exec(`INSERT INTO tasks (id, user_id, title, due_date) VALUES
       ('top', 'alice', 'Top', '2026-11-01'), ('other', 'alice', 'Other', NULL);
     INSERT INTO tasks (id, user_id, parent_id, title) VALUES ('sub', 'alice', 'top', 'Sub');
+    INSERT INTO task_events (task_id, user_id, kind, at)
+      VALUES ('top', 'alice', 'created', '2026-12-11T09:00:00.000Z');
     INSERT INTO notification_queue (id, user_id, type, task_id, scheduled_for) VALUES
       ('pending', 'alice', 'reminder-due', 'top', '2026-11-01');
     INSERT INTO notification_queue (id, user_id, type, scheduled_for, sent_at) VALUES
@@ -72,6 +74,32 @@ describe("the constraints", async () => {
       /CHECK constraint failed: message_says_something/,
     ],
     [
+      "a task's history on its subtask",
+      "INSERT INTO task_events (task_id, kind, at) VALUES ('sub', 'deleted', '2026-12-11')",
+      /FOREIGN KEY constraint failed/,
+    ],
+    [
+      "a subtask's event in another task's history",
+      `INSERT INTO task_events (task_id, subtask_id, kind, at)
+        VALUES ('other', 'sub', 'deleted', '2026-12-11')`,
+      /FOREIGN KEY constraint failed/,
+    ],
+    [
+      "a task created twice",
+      "INSERT INTO task_events (task_id, kind, at) VALUES ('top', 'created', '2026-12-11')",
+      /UNIQUE constraint failed/,
+    ],
+    [
+      "a change to no field",
+      "INSERT INTO task_events (task_id, kind, at) VALUES ('top', 'changed', '2026-12-11')",
+      /CHECK constraint failed: task_event_field_only_changed/,
+    ],
+    [
+      "a value on anything but a change",
+      "INSERT INTO task_events (task_id, kind, after, at) VALUES ('top', 'shared', 'bob', '2026-12-11')",
+      /CHECK constraint failed: task_event_values_only_changed/,
+    ],
+    [
       "a task with subtasks becoming one",
       "UPDATE tasks SET parent_id = 'other' WHERE id = 'top'",
       /FOREIGN KEY constraint failed/,
@@ -96,7 +124,21 @@ describe("the constraints", async () => {
       UPDATE attachments SET deleted_at = '2026-10-02' WHERE id = 'photo';
       UPDATE attachments SET purged_at = '2026-11-01' WHERE id = 'photo';
       INSERT INTO messages (id, task_id, user_id, content) VALUES ('hi', 'top', 'bob', 'Hi');
-      INSERT INTO thread_reads (user_id, task_id, read_at) VALUES ('alice', 'top', '2026-12-07T09:00:00.000Z')`);
+      INSERT INTO thread_reads (user_id, task_id, read_at) VALUES ('alice', 'top', '2026-12-07T09:00:00.000Z');
+      INSERT INTO task_events (task_id, subtask_id, user_id, kind, field, before, after, about_user_id, attachment_id, at) VALUES
+        ('top', 'sub', 'alice', 'created', NULL, NULL, NULL, NULL, NULL, '2026-12-11'),
+        ('top', 'sub', 'bob', 'changed', 'status', 'todo', 'done', NULL, NULL, '2026-12-11'),
+        ('top', NULL, 'alice', 'shared', NULL, NULL, NULL, 'bob', NULL, '2026-12-11'),
+        ('top', NULL, 'alice', 'changed', 'permission', 'edit', 'view', 'bob', NULL, '2026-12-11'),
+        ('top', NULL, 'bob', 'attached', NULL, NULL, NULL, NULL, 'photo', '2026-12-11')`);
+    expect(ids(sqlite, "SELECT kind AS id FROM task_events ORDER BY task_events.id")).toEqual([
+      "created",
+      "created",
+      "changed",
+      "shared",
+      "changed",
+      "attached",
+    ]);
     expect(ids(sqlite, "SELECT id FROM attachments")).toEqual(["photo"]);
     expect(ids(sqlite, "SELECT id FROM messages")).toEqual(["hi"]);
     expect(ids(sqlite, "SELECT task_id AS id FROM thread_reads")).toEqual(["top"]);

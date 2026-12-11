@@ -75,7 +75,7 @@ const deleteOrRestore = async (c: Context, id: string, deletedAt: string | null)
   if (!canDeleteAttachment(row, mine))
     throw new ForbiddenError("Only whoever added it or the task's owner can do that.");
   if (!row.deletedAt === !deletedAt) return sent(row);
-  const result = await attachmentRepo.update(id, { deletedAt, updatedAt: now() });
+  const result = await attachmentRepo.update(id, { deletedAt, updatedAt: now() }, userId);
   if (!result) throw new GoneError(ATTACHMENT_DELETED);
   if (!task.deletedAt)
     broadcast(
@@ -217,7 +217,11 @@ export const attachmentRoutes = authed()
       const keys = row.hasThumb ? [file, thumb] : [file];
       const { copy, remove } = storage;
       await Promise.all(keys.map((key) => copy(stagedKey(key), key)));
-      const result = await attachmentRepo.update(id, { uploadedAt: now(), updatedAt: now() });
+      const result = await attachmentRepo.update(
+        id,
+        { uploadedAt: now(), updatedAt: now() },
+        userId,
+      );
       if (!result) throw new GoneError(ATTACHMENT_DELETED);
       broadcast(c, "attachments", "insert", result, audience);
       await Promise.all(keys.map((key) => remove(stagedKey(key))));

@@ -5,6 +5,7 @@ import { categoryCollaborators, contacts, removedContacts, taskShares } from "./
 import { now } from "@newtab-todo/shared/iso";
 import { NotFoundError } from "./errors";
 import * as userRepo from "./user.repo";
+import * as taskShareRepo from "./task-share.repo";
 import * as categoryCollaboratorRepo from "./category-collaborator.repo";
 import { undoableSince } from "./undo-window";
 import * as reachRepo from "./reach.repo";
@@ -104,7 +105,8 @@ export const remove = async (id: string, userId: string) =>
           sharedTasks.map((s) => s.id),
         ),
       );
-    const leavings = await categoryCollaboratorRepo.leave(tx, shared);
+    await taskShareRepo.recordShared(tx, sharedTasks, userId, "unshared");
+    const leavings = await categoryCollaboratorRepo.leave(tx, shared, userId);
     const collaborators = shared.map((row, i) => {
       const { movedTaskIds, unfiledTaskIds } = leavings[i]!;
       return { ...row, left: { movedTaskIds, unfiledTaskIds } };
@@ -202,8 +204,15 @@ export const restore = async (id: string, userId: string) =>
         .values(back.map(({ left: _left, ...row }) => row))
         .onConflictDoNothing();
     // A share made again since keeps its own id and permission
-    if (sharesBack.length > 0) await tx.insert(taskShares).values(sharesBack).onConflictDoNothing();
-    const changed = [...(await categoryCollaboratorRepo.rejoin(tx, leavings)), ...resharedTaskIds];
+    const reshared =
+      sharesBack.length > 0
+        ? await tx.insert(taskShares).values(sharesBack).onConflictDoNothing().returning()
+        : [];
+    await taskShareRepo.recordShared(tx, reshared, userId, "shared");
+    const changed = [
+      ...(await categoryCollaboratorRepo.rejoin(tx, leavings, userId)),
+      ...resharedTaskIds,
+    ];
     await tx.delete(removedContacts).where(eq(removedContacts.id, id));
     return { contact, restored, before, changed };
   });
