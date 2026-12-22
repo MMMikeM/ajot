@@ -1,5 +1,6 @@
 import { MAX_TEXT, MAX_TITLE, cutTo } from "@newtab-todo/shared/field-limits";
 import type { SharedText } from "@newtab-todo/shared/share-target";
+import { linksIn, withoutLinks } from "~/lib/links";
 import type { KeptShare } from "~/lib/share-store";
 
 // Apps that send only `text` end it with the address, when they send one
@@ -10,10 +11,30 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 const filesHeading = (files: { name: string }[]) =>
   files.length > 1 ? `${files.length} files` : (files[0]?.name ?? "");
 
+const holdsAddress = (text: string, address: string) => {
+  const href = linksIn(address)[0]?.href;
+  return href ? linksIn(text).some((link) => link.href === href) : text.includes(address);
+};
+
+const isOnlyAddress = (text: string) => /^https?:\/\/\S+$/i.test(text);
+
+/** The first line that says something besides its addresses, without them. */
+const firstWords = (text: string) => {
+  for (const line of text.split("\n")) {
+    if (linksIn(line).length === 0) {
+      if (line.trim()) return oneLine(line);
+      continue;
+    }
+    const words = oneLine(withoutLinks(line)).replace(/ ([.,;:!?])/g, "$1");
+    if (/[\p{L}\p{N}]/u.test(words)) return words;
+  }
+  return "";
+};
+
 /**
- * The task for something shared to Ajot: its title, else the text's first line, else the
- * address, else what files came; the rest of the text and the address go in the details.
- * Undefined when nothing came.
+ * The task for something shared to Ajot: its title, else the text's first words, else a short form
+ * of the address, else what files came. The rest of the text and every address go in the details,
+ * the only place the task's sheet makes links from. Undefined when nothing came.
  */
 export const taskFromShare = ({
   title = "",
@@ -22,12 +43,23 @@ export const taskFromShare = ({
   files = [],
 }: SharedText & { files?: { name: string }[] }) => {
   const body = text.trim();
-  const link = url.trim() || body.match(ADDRESS_AT_END)?.[1] || "";
-  const rest = (link ? body.replace(link, "") : body).trim();
+  const name = oneLine(title);
+  const addressAtEnd = body.match(ADDRESS_AT_END)?.[1] ?? "";
+  const link = url.trim() || addressAtEnd || (isOnlyAddress(name) ? name : "");
+  const endsWithLink = addressAtEnd !== "" && holdsAddress(addressAtEnd, link);
+  const rest = endsWithLink ? body.slice(0, -addressAtEnd.length).trim() : body;
+  const nameIsLink = isOnlyAddress(name) && holdsAddress(link, name);
   const heading =
-    oneLine(title) || oneLine(rest.split("\n")[0] ?? "") || link || filesHeading(files);
+    (nameIsLink ? "" : name) ||
+    firstWords(rest) ||
+    linksIn(`${link}\n${rest}`)[0]?.label ||
+    link ||
+    filesHeading(files);
   if (!heading) return undefined;
-  const details = [oneLine(rest) === heading ? "" : rest, link === heading ? "" : link]
+  const details = [
+    oneLine(rest) === heading ? "" : rest,
+    link === heading || (link && holdsAddress(rest, link)) ? "" : link,
+  ]
     .filter(Boolean)
     .join("\n\n");
   return {

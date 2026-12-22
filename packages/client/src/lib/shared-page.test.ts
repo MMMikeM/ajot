@@ -16,11 +16,26 @@ test("shared text with its address after it: the text leads, both are kept", () 
   });
 });
 
-test("only an address: it's the title, not repeated", () => {
-  expect(taskFromShare({ text: "https://a.test/x" })).toEqual({
-    title: "https://a.test/x",
-    description: null,
-  });
+test("only an address: a short form is the title, and the details keep it to open", () => {
+  const task = { title: "a.test/x", description: "https://a.test/x" };
+  expect(taskFromShare({ text: "https://a.test/x" })).toEqual(task);
+  expect(taskFromShare({ url: "https://a.test/x" })).toEqual(task);
+  expect(taskFromShare({ title: "https://a.test/x", text: "https://a.test/x" })).toEqual(task);
+});
+
+test.each([
+  ["Look https://a.test/x via @App", "Look via @App"],
+  ["Look (https://a.test/x).", "Look."],
+  ["https://a.test/x\nLook at this", "Look at this"],
+])("an address before the end, %j: the title leaves it out, the details keep it", (text, title) => {
+  expect(taskFromShare({ text })).toEqual({ title, description: text });
+  expect(taskFromShare({ text, url: "https://a.test/x" })).toEqual({ title, description: text });
+});
+
+test("an address that starts another one leaves the other whole", () => {
+  expect(
+    taskFromShare({ title: "Fares", text: "See https://a.test/xy and https://a.test/x" }),
+  ).toEqual({ title: "Fares", description: "See https://a.test/xy and\n\nhttps://a.test/x" });
 });
 
 test("the share page's own share, in the PWA's path and in an extension's hash", () => {
