@@ -39,3 +39,9 @@ export const linksIn = (text: string): Link[] => {
   }
   return links;
 };
+
+/** `text` without its web addresses, or the brackets that held only one. */
+export const withoutLinks = (text: string) =>
+  text
+    .replace(ADDRESS, (match) => match.slice(trimSentence(match).length))
+    .replace(/\(\s*\)|<\s*>|\[\s*\]/g, "");
