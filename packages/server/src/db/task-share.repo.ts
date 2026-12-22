@@ -1,3 +1,4 @@
+import { createId } from "@paralleldrive/cuid2";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { createSelectSchema } from "drizzle-orm/zod";
 import { now } from "@newtab-todo/shared/iso";
@@ -51,7 +52,8 @@ export const insert = async (data: Insert, by: string) =>
     const existing = await tx.query.taskShares.findFirst({ where });
     const [row] = await tx
       .insert(taskShares)
-      .values(data)
+      // A retry sends the id its share already has, which the conflict target below doesn't cover
+      .values(existing ? { ...data, id: createId() } : data)
       .onConflictDoUpdate({
         target: [taskShares.taskId, taskShares.sharedWithUserId],
         set: { permission: sql`excluded.permission` },

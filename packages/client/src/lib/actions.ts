@@ -116,16 +116,6 @@ export const leaveCategory = async (categoryId: string, userId: string) => {
   await categoriesCollection.utils.writeDelete(categoryId as never);
 };
 
-export const shareTask = async (taskId: string, username: string, permission: "view" | "edit") => {
-  const res = await reach(client.api.tasks.share.$post({ json: { taskId, username, permission } }));
-  if (!res.ok) throw await errorFrom(res, "Couldn't share. Try again.");
-};
-
-export const removeTaskShare = async (shareId: string) => {
-  const res = await reach(client.api.tasks.share.$delete({ json: { id: shareId } }));
-  if (!res.ok) throw await errorFrom(res, "Couldn't stop sharing. Try again.");
-};
-
 const AUTH_FAILED = {
   login: "Couldn't sign in. Try again.",
   signup: "Couldn't create your account. Try again.",

@@ -247,3 +247,14 @@ test("a create retried after the task was deleted leaves it deleted", async () =
 
   expect(retried.deletedAt).not.toBeNull();
 });
+
+test("a share sent again, under the id it already has, is the same share", async () => {
+  await db.insert(users).values({ id: "bob", name: "Bob", username: "bob", passwordHash: "x" });
+  await addTask("t1", "a0");
+  const share = { id: "s1", taskId: "t1", sharedWithUserId: "bob", permission: "edit" as const };
+  await taskShareRepo.insert(share, "alice");
+
+  const again = await taskShareRepo.insert(share, "alice");
+
+  expect(again).toMatchObject({ share: { id: "s1" }, added: false, changed: false });
+});

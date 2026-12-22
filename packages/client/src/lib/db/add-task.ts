@@ -4,6 +4,7 @@ import { getCurrentUserId } from "~/lib/auth/current-user";
 import { now } from "~/lib/utils";
 import { tasksCollection } from "~/lib/db/collections";
 import { createOfflineTransaction } from "~/lib/db/offline";
+import { newShare } from "~/lib/db/share-task";
 import type { Taggable } from "~/lib/types";
 
 /** Returns the new task's id. */
@@ -47,16 +48,7 @@ export const addTask = async (
       deletedAt: null,
       subtasks: [],
       // Sent with the task, so it arrives shared, offline too. The server keeps these ids
-      shares: shareWith.map((person) => ({
-        id: nanoid(),
-        taskId: id,
-        sharedWithUserId: person.id,
-        categoryId: null,
-        permission: "edit" as const,
-        createdAt: timestamp,
-        updatedAt: timestamp,
-        sharedWithUser: person,
-      })),
+      shares: shareWith.map((person) => newShare(id, person, timestamp)),
       assignee: null,
       sentBy: null,
     }),

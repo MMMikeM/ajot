@@ -1,4 +1,4 @@
-import { test, expect } from "./fixtures";
+import { test, expect, type Page } from "./fixtures";
 import { createTask, tapAddLine } from "./helpers/app";
 import { apiRequest, ensureMutualContacts } from "./helpers/api";
 
@@ -52,6 +52,85 @@ test.describe("task detail — functionality", () => {
     await page.waitForTimeout(1000);
     expect(shares).toEqual([expect.objectContaining({ username: user2Auth.username })]);
     await expect(d.locator(".text-destructive")).toHaveCount(0);
+  });
+
+  type Shared = { title: string; shares: { sharedWithUserId: string }[] };
+  const sharedWith = async (token: string, title: string) =>
+    (await apiRequest<Shared[]>("GET", "/api/tasks", undefined, token))
+      .find((t) => t.title === title)
+      ?.shares.map((share) => share.sharedWithUserId);
+
+  const pickToShareWith = async (page: Page, name: string) => {
+    await openFirstTaskDetail(page);
+    await tapAddLine(drawer(page), "Share");
+    await page.getByRole("option", { name }).click();
+    await expect(drawer(page).getByText(name, { exact: true })).toBeVisible();
+  };
+
+  test("a task shared before the server has it waits for its add", async ({
+    user1Page: page,
+    user1Auth,
+    user2Auth,
+  }) => {
+    await page.waitForTimeout(1000); // contacts collection hydrate
+    let letAddThrough = () => {};
+    const held = new Promise<void>((resolve) => (letAddThrough = resolve));
+    await page.route("**/api/tasks", async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
+    await createTask(page, "Shared at once");
+    await pickToShareWith(page, user2Auth.name);
+    letAddThrough();
+
+    await expect
+      .poll(() => sharedWith(user1Auth.token, "Shared at once"))
+      .toEqual([user2Auth.userId]);
+    await expect(drawer(page).getByText(user2Auth.name, { exact: true })).toBeVisible();
+    await expect(page.getByText("Not shared with")).toHaveCount(0);
+  });
+
+  test("sharing offline shows at once, and can be taken back before it's sent", async ({
+    user1Page: page,
+    user1Auth,
+    user2Auth,
+  }) => {
+    await createTask(page, "Shared offline");
+    await expect.poll(() => sharedWith(user1Auth.token, "Shared offline")).toEqual([]);
+    await page.waitForTimeout(1000); // contacts collection hydrate, and the sheet's chunk
+    const answers: string[] = [];
+    page.on("response", (response) => {
+      if (new URL(response.url()).pathname === "/api/tasks/share")
+        answers.push(`${response.request().method()} ${response.status()}`);
+    });
+    await page.context().setOffline(true);
+    await pickToShareWith(page, user2Auth.name);
+    // Remove shows only while its row is hovered
+    await drawer(page).getByText(user2Auth.name, { exact: true }).hover();
+    await drawer(page).getByRole("button", { name: "Remove" }).click();
+    await expect(drawer(page).getByRole("button", { name: "Remove" })).toHaveCount(0);
+    await page.context().setOffline(false);
+
+    await expect.poll(() => answers, { timeout: 15_000 }).toEqual(["POST 200", "DELETE 200"]);
+    expect(await sharedWith(user1Auth.token, "Shared offline")).toEqual([]);
+  });
+
+  test("a share the server refuses is taken back, and says why", async ({
+    user1Page: page,
+    user2Auth,
+  }) => {
+    await page.waitForTimeout(1000); // contacts collection hydrate
+    const error = "Only your contacts can be added.";
+    await page.route("**/api/tasks/share", (route) =>
+      route.fulfill({ status: 400, json: { error } }),
+    );
+    await createTask(page, "Refused");
+    await openFirstTaskDetail(page);
+    await tapAddLine(drawer(page), "Share");
+    await page.getByRole("option", { name: user2Auth.name }).click();
+
+    await expect(page.getByText(`Not shared with ${user2Auth.name}. ${error}`)).toBeVisible();
+    await expect(drawer(page).getByRole("button", { name: "Remove" })).toHaveCount(0);
   });
 
   test("the title and details save when they lose focus", async ({

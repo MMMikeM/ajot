@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { CornerLeftUp, UserPlus, UserRound, Users } from "lucide-react";
-import type { Task } from "~/lib/types";
+import type { Contact, Task } from "~/lib/types";
 import { useContacts, moveToList, updateTask } from "~/lib/db/hooks";
 import { listChoices } from "~/lib/effective-category";
 import { useCategoriesById } from "~/lib/hooks/use-categories-by-id";
 import type { CategoriesById } from "~/lib/task-holders";
 import { ownerNameOf, peopleOnTask, type People } from "~/lib/people";
 import { usePeople } from "~/lib/hooks/use-people";
-import { shareTask, removeTaskShare } from "~/lib/actions";
+import { shareTask, unshareTask } from "~/lib/db/share-task";
+import { toastManager } from "~/lib/undo-toast";
 import { useOptimisticUserId } from "~/lib/auth/current-user";
 import {
   Select,
@@ -160,7 +161,6 @@ type Sharing = ReturnType<typeof useSharing>;
 
 export const SharingField = ({ task, sharing }: { task: Task; sharing: Sharing }) => {
   const [adding, setAdding] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
   const { isOwner, sharedList, userId } = sharing;
   // Someone it was shared with sees who else has it, never themselves
   const shares = task.shares.filter((s) => s.sharedWithUserId !== userId);
@@ -180,14 +180,10 @@ export const SharingField = ({ task, sharing }: { task: Task; sharing: Sharing }
 
   if (shares.length === 0 && !adding) return offer;
 
-  const remove = async (shareId: string) => {
-    setRemoveError(null);
-    try {
-      await removeTaskShare(shareId);
-    } catch (err) {
-      setRemoveError(err instanceof Error ? err.message : "Couldn't stop sharing. Try again.");
-    }
-  };
+  const remove = (share: Task["shares"][number]) =>
+    unshareTask(task.id, share.id)
+      .when("settled")
+      .catch(tellRefused(`Still shared with ${share.sharedWithUser.name}.`));
 
   return (
     <>
@@ -204,13 +200,12 @@ export const SharingField = ({ task, sharing }: { task: Task; sharing: Sharing }
             </span>
             {isOwner && (
               <RevealGroup>
-                <RevealButton onClick={() => void remove(share.id)}>Remove</RevealButton>
+                <RevealButton onClick={() => void remove(share)}>Remove</RevealButton>
               </RevealGroup>
             )}
           </ItemRow>
         ))}
-        {removeError && <span className="py-1 text-xs text-destructive">{removeError}</span>}
-        {isOwner && adding && <AddShare taskId={task.id} sharing={sharing} />}
+        {isOwner && adding && <AddShare task={task} sharing={sharing} />}
       </DetailRow>
       {offer}
     </>
@@ -244,9 +239,13 @@ export const SubtaskSharing = ({
   );
 };
 
-const AddShare = ({ taskId, sharing }: { taskId: string; sharing: Sharing }) => {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+/** The sheet may have closed by the time the server answers, so a toast says it. */
+const tellRefused = (outcome: string) => (err: unknown) => {
+  const reason = err instanceof Error && err.message ? err.message : "Try again.";
+  toastManager.add({ title: `${outcome} ${reason}`, timeout: 8000, data: {} });
+};
+
+const AddShare = ({ task, sharing }: { task: Task; sharing: Sharing }) => {
   const [sharedWithLastContact, setSharedWithLastContact] = useState(false);
 
   if (sharing.addableContacts.length === 0)
@@ -262,42 +261,33 @@ const AddShare = ({ taskId, sharing }: { taskId: string; sharing: Sharing }) => 
       </div>
     );
 
-  const share = async (username: string) => {
-    setPending(true);
-    setError(null);
-    try {
-      await shareTask(taskId, username, "edit");
-      setSharedWithLastContact(sharing.addableContacts.length === 1);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't share. Try again.");
-    } finally {
-      setPending(false);
-    }
+  const share = ({ contactUser }: Contact) => {
+    setSharedWithLastContact(sharing.addableContacts.length === 1);
+    shareTask(task.id, contactUser)
+      .when("settled")
+      .catch(tellRefused(`Not shared with ${contactUser.name}.`));
   };
 
   return (
-    <>
-      <Select
-        value={null}
-        defaultOpen
-        disabled={pending}
-        onValueChange={(v) => {
-          if (typeof v === "string") void share(v);
-        }}
-      >
-        <SelectTrigger variant="underline" aria-label="Share with" className={rowTrigger}>
-          <SelectValue className="truncate" placeholder={pending ? "Sharing…" : "Share with…"} />
-        </SelectTrigger>
-        <SelectContent>
-          {sharing.addableContacts.map((c) => (
-            <SelectItem key={c.contactUserId} value={c.contactUser.username}>
-              <span dir="auto">{c.contactUser.name}</span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {error && <span className="py-1 text-xs text-destructive">{error}</span>}
-    </>
+    <Select
+      value={null}
+      defaultOpen
+      onValueChange={(v) => {
+        const contact = sharing.addableContacts.find((c) => c.contactUserId === v);
+        if (contact) share(contact);
+      }}
+    >
+      <SelectTrigger variant="underline" aria-label="Share with" className={rowTrigger}>
+        <SelectValue className="truncate" placeholder="Share with…" />
+      </SelectTrigger>
+      <SelectContent>
+        {sharing.addableContacts.map((c) => (
+          <SelectItem key={c.contactUserId} value={c.contactUserId}>
+            <span dir="auto">{c.contactUser.name}</span>
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 };
 

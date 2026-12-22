@@ -12,6 +12,7 @@ import {
   threadReadsCollection,
 } from "~/lib/db/collections";
 import { client } from "~/lib/api";
+import { errorOf } from "~/lib/api-client";
 import { getAuthToken, subscribeAuthToken } from "~/lib/auth/token";
 import { getCurrentUserId, getSignedInUserId } from "~/lib/auth/current-user";
 import { createOutboxStorage } from "~/lib/db/outbox-storage";
@@ -19,7 +20,7 @@ import { SharedOutboxExecutor } from "~/lib/db/shared-outbox";
 import { tabLeader } from "~/lib/db/tab-leader";
 import { refetchLater, writeAccepted, writeDeleted } from "~/lib/db/synced-writes";
 import type { CategoryTaskAction } from "~/lib/constants";
-import type { ThreadRead } from "~/lib/types";
+import type { Task, ThreadRead } from "~/lib/types";
 import type { ISODateString } from "@newtab-todo/shared/iso";
 import type { Collection } from "@tanstack/db";
 
@@ -40,7 +41,8 @@ const assertOk = async (res: Response): Promise<Response> => {
   if (res.ok) return res;
   // Keep the edit queued: it replays once the user signs in again.
   if (res.status === 401) throw new SessionExpiredError(await res.text());
-  if (res.status >= 400 && res.status < 500) throw new NonRetriableError(await res.text());
+  if (res.status >= 400 && res.status < 500)
+    throw new NonRetriableError((await errorOf(res)) ?? "");
   throw new Error(`Server error ${res.status}`);
 };
 
@@ -221,6 +223,49 @@ const fileShare = async ({
     await tasksCollection.utils.writeUpdate({ id: taskId, shares: filed.modified.shares } as never);
 };
 
+export type ShareTaskMetadata = {
+  id: string;
+  taskId: string;
+  username: string;
+  permission: "view" | "edit";
+};
+
+const shareTask = async ({
+  transaction,
+}: {
+  transaction: { metadata: Record<string, unknown>; mutations: PendingWrite[] };
+}) => {
+  assertSignedIn(transaction.metadata);
+  const json = transaction.metadata as ShareTaskMetadata;
+  console.log(`[sync:tasks] share → task=${json.taskId}`);
+  const res = await assertOk(await client.api.tasks.share.$post({ json }));
+  const stored: { id: string } = await res.json();
+  for (const m of transaction.mutations) {
+    // The server keeps a share they already had, from another device, under its own id
+    const shares = (m.modified.shares as Task["shares"]).map((share) =>
+      share.id === json.id ? { ...share, ...stored } : share,
+    );
+    await writeAccepted({ ...m, modified: { id: m.key, shares } });
+  }
+};
+
+export type UnshareTaskMetadata = { id: string };
+
+const unshareTask = async ({
+  transaction,
+}: {
+  transaction: { metadata: Record<string, unknown>; mutations: PendingWrite[] };
+}) => {
+  assertSignedIn(transaction.metadata);
+  const { id } = transaction.metadata as UnshareTaskMetadata;
+  console.log(`[sync:tasks] unshare → share=${id}`);
+  const res = await assertDeleted(await client.api.tasks.share.$delete({ json: { id } }));
+  for (const m of transaction.mutations)
+    await writeAccepted({ ...m, modified: { id: m.key, shares: m.modified.shares } });
+  // They may still have it under another device's share, which the list then shows
+  if (res.status === 404) refetchLater(tasksCollection);
+};
+
 export type CategoryDeleteMetadata = {
   categoryId: string;
   tasks: CategoryTaskAction;
@@ -350,6 +395,8 @@ export const offline = new SharedOutboxExecutor({
     deleteTask: deleteTaskWithSubtasks,
     restoreTasks: restoreTasksAndNotes,
     fileShare,
+    shareTask,
+    unshareTask,
     deleteCategory: deleteCategoryWithTasks,
     restoreCategory: restoreCategoryWithTasks,
     removeContact,

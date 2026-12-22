@@ -28,7 +28,9 @@ import { isoDatetime } from "@newtab-todo/shared/iso-schema";
 import { sharePermissions, taskStatuses } from "../db/schema";
 import { limitSharing, mayAnnounceShare, mayNotifyOfEdit } from "../rate-limit";
 
+// The client picks the id, so it can take back a share it hasn't sent yet
 const shareSchema = z.object({
+  id: z.string().min(1).max(MAX_ID).default(createId),
   taskId: z.string().max(MAX_ID),
   username: z.string().min(1, "Choose someone to share with.").max(MAX_USERNAME, ONLY_CONTACTS),
   permission: z.enum(["view", "edit"]).default("edit"),
@@ -493,7 +495,7 @@ export const taskRoutes = authed()
         changed,
       } = await taskShareRepo.insert(
         {
-          id: createId(),
+          id: data.id,
           taskId: task.id,
           sharedWithUserId: targetUser.id,
           permission: data.permission,
