@@ -88,7 +88,7 @@ const DrawerContent = ({
         <DrawerPrimitive.Popup
           data-slot="drawer-content"
           className={cn(
-            "relative flex h-auto max-h-[80vh] w-full flex-col rounded-t-xl border-t border-border bg-popover text-sm text-popover-foreground",
+            "relative flex h-auto max-h-[80vh] w-full flex-col rounded-t-xl border-t border-border bg-popover text-sm text-popover-foreground outline-none",
             "[transform:translateY(var(--drawer-swipe-movement-y,0px))]",
             "transition-transform duration-[380ms] ease-[cubic-bezier(0.16,1,0.3,1)]",
             "data-[swiping]:duration-0 data-[swiping]:select-none",

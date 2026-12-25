@@ -34,6 +34,7 @@ const FieldDescription = ({ className, ...props }: FieldPrimitive.Description.Pr
 
 const FieldError = ({ className, ...props }: FieldPrimitive.Error.Props) => (
   <FieldPrimitive.Error
+    role="alert"
     data-slot="field-error"
     className={cn("text-xs text-destructive", className)}
     {...props}
