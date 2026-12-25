@@ -126,6 +126,7 @@ export function AddTaskInput({
           type="text"
           maxLength={MAX_TITLE}
           value={value}
+          data-unsent={hasText || undefined}
           onChange={(e) => update(e.target.value, e.target.selectionStart ?? e.target.value.length)}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
           onKeyDown={onKeyDown}

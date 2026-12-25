@@ -12,6 +12,7 @@ import { compareSortOrder } from "@newtab-todo/shared/sort-order";
 import type { Task, Note } from "~/lib/types";
 import { addNote, updateNote, deleteNote, deleteTask, updateTask } from "~/lib/db/hooks";
 import { addTask } from "~/lib/db/add-task";
+import { notesCollection, tasksCollection } from "~/lib/db/collections";
 import { getCurrentUserId, useOptimisticUserId } from "~/lib/auth/current-user";
 import { Checkbox, checkboxDoneClass } from "~/components/ui/checkbox";
 import { Input, Textarea } from "~/components/ui/field";
@@ -20,6 +21,8 @@ import { RevealButton, RevealGroup } from "~/components/ui/reveal-button";
 import { cn } from "~/lib/utils";
 import { canDeleteTask, canEditTask } from "@newtab-todo/shared/task-access";
 import { useCategoriesById } from "~/lib/hooks/use-categories-by-id";
+import { useDraft } from "~/lib/hooks/use-draft";
+import { useTextEdit } from "~/lib/hooks/use-text-edit";
 import { holders } from "~/lib/task-holders";
 import { SectionLabel } from "~/components/ui/section-label";
 import { formatWritten } from "~/lib/dates";
@@ -35,15 +38,19 @@ const AddLine = ({
   label,
   placeholder,
   maxLength,
+  kind,
+  taskId,
   onAdd,
 }: {
   label: string;
   placeholder: string;
   maxLength: number;
+  kind: "note" | "subtask";
+  taskId: string;
   onAdd: (value: string) => void;
 }) => {
-  const [open, setOpen] = useState(false);
-  const [value, setValue] = useState("");
+  const [value, setValue] = useDraft(kind, taskId);
+  const [open, setOpen] = useState(value !== "");
   const inputRef = useRef<HTMLInputElement>(null);
   // Synchronous, so the field is focused inside the tap and a phone raises its keyboard
   const openField = () => {
@@ -72,6 +79,7 @@ const AddLine = ({
           type="text"
           aria-label={placeholder}
           value={value}
+          data-unsent={value !== "" || undefined}
           onChange={(e) => setValue(e.target.value)}
           maxLength={maxLength}
           placeholder={placeholder}
@@ -84,32 +92,21 @@ const AddLine = ({
 };
 
 /** Escape cancels only the edit, leaving the sheet open. */
-export const useInlineEdit = (value: string, save: (value: string) => void) => {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value);
-  const cancelled = useRef(false);
+export const useInlineEdit = (row: Parameters<typeof useTextEdit>[0]) => {
+  const { editing, text, setText, start, cancel, onBlur } = useTextEdit(row);
   return {
     editing,
-    start: () => {
-      cancelled.current = false;
-      setDraft(value);
-      setEditing(true);
-    },
+    start: () => start(),
     field: {
-      value: draft,
-      onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-        setDraft(e.target.value),
+      value: text,
+      onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setText(e.target.value),
       onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
         if (e.key !== "Escape") return;
         e.stopPropagation();
-        cancelled.current = true;
+        cancel();
         e.currentTarget.blur();
       },
-      onBlur: () => {
-        const trimmed = draft.trim();
-        if (!cancelled.current && trimmed && trimmed !== value) save(trimmed);
-        setEditing(false);
-      },
+      onBlur,
     },
   };
 };
@@ -135,9 +132,11 @@ export const EditTrigger = ({ className, ...props }: Omit<ComponentProps<"button
  * checkbox beside it.
  */
 const SubtaskTitle = ({ sub, done, canEdit }: { sub: Task; done: boolean; canEdit: boolean }) => {
-  const { editing, start, field } = useInlineEdit(sub.title, (title) =>
-    updateTask(sub.id, { title }),
-  );
+  const { editing, start, field } = useInlineEdit({
+    saved: sub.title,
+    save: (title) => updateTask(sub.id, { title }),
+    isThere: () => tasksCollection.has(sub.id),
+  });
   const doneClass = done && "text-muted-foreground line-through";
 
   if (editing) {
@@ -243,7 +242,9 @@ export const Subtasks = ({
           label="Add a subtask"
           placeholder="New subtask"
           maxLength={MAX_TITLE}
-          onAdd={(title) => void addTask(title, null, task.id)}
+          kind="subtask"
+          taskId={task.id}
+          onAdd={(title) => addTask(title, null, task.id)}
         />
       )}
     </fieldset>
@@ -262,9 +263,11 @@ export const DeleteItemButton = ({ label, onClick }: { label: string; onClick: (
 
 const NoteItem = ({ note }: { note: Note }) => {
   const text = note.content || note.title || "";
-  const { editing, start, field } = useInlineEdit(text, (content) =>
-    updateNote(note.id, { content }),
-  );
+  const { editing, start, field } = useInlineEdit({
+    saved: text,
+    save: (content) => updateNote(note.id, { content }),
+    isThere: () => notesCollection.has(note.id),
+  });
 
   if (editing) {
     return (
@@ -327,6 +330,8 @@ export const Notes = ({
       label="Add a note"
       placeholder="New note"
       maxLength={MAX_TEXT}
+      kind="note"
+      taskId={taskId}
       onAdd={(content) => addNote({ userId: getCurrentUserId(), taskId, content })}
     />
   </fieldset>

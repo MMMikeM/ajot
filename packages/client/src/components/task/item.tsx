@@ -17,6 +17,7 @@ import { cn, listNames } from "~/lib/utils";
 import { Calendar, MessageCircle, Plus, Trash2, Users } from "lucide-react";
 import { InitialsAvatar } from "~/components/ui/initials-avatar";
 import { useSwipeReveal } from "~/lib/hooks/use-swipe-reveal";
+import { useDraft } from "~/lib/hooks/use-draft";
 import { useOptimisticUserId } from "~/lib/auth/current-user";
 import { tasksCollection } from "~/lib/db/collections";
 import { canDeleteTask, canEditTask } from "@newtab-todo/shared/task-access";
@@ -213,7 +214,7 @@ function TaskRow({
   }, [completing, onToggle, task]);
   const looksDone = isDone || completing;
   const [addingSubtask, setAddingSubtask] = useState(false);
-  const [subtaskTitle, setSubtaskTitle] = useState("");
+  const [subtaskTitle, setSubtaskTitle] = useDraft("subtask", task.id);
   // The field closes in the render that adds the subtask, so the rows below move once, not twice
   const [subtaskCountAtSubmit, setSubtaskCountAtSubmit] = useState<number | null>(null);
   if (subtaskCountAtSubmit !== null && subtasks.length > subtaskCountAtSubmit) {
@@ -578,6 +579,7 @@ function TaskRow({
           <Input
             type="text"
             value={subtaskTitle}
+            data-unsent={subtaskTitle !== "" || undefined}
             onChange={(e) => setSubtaskTitle(e.target.value)}
             maxLength={MAX_TITLE}
             placeholder="New subtask"

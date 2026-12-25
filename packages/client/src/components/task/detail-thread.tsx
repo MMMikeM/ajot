@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { ArrowUp, CornerUpLeft, Trash2 } from "lucide-react";
 import type { Message, Task } from "~/lib/types";
 import {
@@ -8,8 +8,10 @@ import {
   markThreadRead,
   useMessages,
 } from "~/lib/db/hooks";
+import { messagesCollection } from "~/lib/db/collections";
 import { onRefused } from "~/lib/db/offline";
 import { useCurrentUser } from "~/lib/auth/current-user";
+import { useDraft } from "~/lib/hooks/use-draft";
 import { Textarea } from "~/components/ui/field";
 import { Button } from "~/components/ui/button";
 import { MAX_TEXT } from "@newtab-todo/shared/field-limits";
@@ -91,9 +93,11 @@ const Bubble = ({
   placed: Placed;
   showName: boolean;
 }) => {
-  const { editing, start, field } = useInlineEdit(message.content, (content) =>
-    onRefused(editMessage(message.id, content), sendFailed(content)),
-  );
+  const { editing, start, field } = useInlineEdit({
+    saved: message.content,
+    save: (content) => onRefused(editMessage(message.id, content), sendFailed(content)),
+    isThere: () => messagesCollection.has(message.id),
+  });
   const sending = isSending(message);
   const footer = [
     sending ? "Sending" : placed.last ? formatWritten(message.createdAt) : undefined,
@@ -272,7 +276,7 @@ export const Thread = ({
  */
 export const Composer = ({ task, people }: { task: Task; people: ThreadPeople }) => {
   const me = useCurrentUser();
-  const [value, setValue] = useState("");
+  const [value, setValue] = useDraft("message", task.id);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const whom = withWhom(people);
   if (!me || !whom) return null;
@@ -310,6 +314,7 @@ export const Composer = ({ task, people }: { task: Task; people: ThreadPeople })
         aria-label={label}
         placeholder={`${label}…`}
         value={value}
+        data-unsent={value !== "" || undefined}
         onChange={(e) => {
           setValue(e.target.value);
           autoGrow(e.target);

@@ -13,6 +13,7 @@ const TOUCH_SPECS = [
   "harden-trust.spec.ts",
   "search.spec.ts",
   "touch.spec.ts",
+  "unsaved-typing-touch.spec.ts",
 ];
 
 export default defineConfig({

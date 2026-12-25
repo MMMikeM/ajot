@@ -10,15 +10,28 @@ const updateReady = createExternalStore(false);
 export const useUpdateReady = updateReady.useStore;
 
 /**
+ * A text field in use, or one marked as holding text nothing has saved yet: a task or message not
+ * added or sent.
+ */
+const isTyping = () => {
+  const field = document.activeElement;
+  const isText =
+    field instanceof HTMLTextAreaElement ||
+    (field instanceof HTMLInputElement && field.matches(":read-write:not([type=date])"));
+  return (isText && field.value !== "") || document.querySelector("[data-unsent]") !== null;
+};
+
+/**
  * A newer build's worker has taken over, and this page, on the build before it, may no longer match
  * the server. Reloading is the user's call while they're looking, since it would lose whatever
- * they're in the middle of; once the page is hidden there's nothing on screen to lose.
+ * they're in the middle of; once the page is hidden there's nothing on screen to lose, unless they
+ * were typing, and then it waits for the next time.
  */
 const offerReload = () => {
   if (updateReady.get()) return;
   updateReady.set(true);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") location.reload();
+    if (document.visibilityState === "hidden" && !isTyping()) location.reload();
   });
 };
 

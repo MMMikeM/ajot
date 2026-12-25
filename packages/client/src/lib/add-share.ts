@@ -57,7 +57,7 @@ const addOnce = async (id: string) => {
   await tasksCollection.stateWhenReady();
   if (!kept.text.added && !tasksCollection.has(taskId)) {
     const categoryId = to?.kind === "list" ? to.categoryId : null;
-    await addTask(task.title, categoryId, null, task.description, taskId);
+    addTask(task.title, categoryId, null, task.description, taskId);
     await setShareAdded(id, kept.text, taskId);
   }
   if (note) {

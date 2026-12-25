@@ -27,7 +27,7 @@ const openSnapshot = async () => {
 const routes = listRoutes(client);
 
 // Offline with no list saved, as after a fresh install or a change to the saved lists' schema, a
-// list starts empty rather than wait for the network (an add waits for the tasks to load).
+// list starts empty rather than wait for the network.
 // `offlineFirst` is what runs the queryFn offline at all; with a list saved, its fetch fails and
 // the retries pause until the device is back online.
 const nothingSavedOffline = (key: string) =>

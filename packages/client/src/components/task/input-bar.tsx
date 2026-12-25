@@ -61,8 +61,8 @@ export function TaskInputBar() {
     // sight. On desktop it's above a page the window scrolls: following the task down would take
     // the input off screen, every add.
     if (matchMedia("(pointer: coarse)").matches) revealWhenShown(id);
+    addTask(title, openListId, null, null, id, shareWith);
     setAdded((prev) => ({ count: prev.count + 1, listName }));
-    void addTask(title, openListId, null, null, id, shareWith);
   };
 
   return (

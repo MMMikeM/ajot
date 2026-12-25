@@ -60,8 +60,8 @@ function PersonPage() {
   if (!contact) return null;
   const name = firstName(contact.name);
 
-  const start = async (title: string, shareWith: Taggable[]) => {
-    const taskId = await addTask(title, null, null, null, undefined, shareWith);
+  const start = (title: string, shareWith: Taggable[]) => {
+    const taskId = addTask(title, null, null, null, undefined, shareWith);
     void navigate({
       to: "/people/$userId/task/$taskId",
       params: { userId, taskId },
@@ -104,7 +104,7 @@ function PersonPage() {
         <div className="touch:order-2 touch:-mx-(--gutter) touch:shrink-0 touch:border-t touch:border-ghost touch:px-(--gutter) touch:pt-2 touch:pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] touch:focus-within:pb-3">
           <AddTaskInput
             key={userId}
-            onAdd={(title, shareWith) => void start(title, shareWith)}
+            onAdd={start}
             contacts={contacts.map(({ contactUser }) => contactUser)}
             sharedFirst={[contact]}
             // The chip already names them, and the whole sentence is cut off on a phone

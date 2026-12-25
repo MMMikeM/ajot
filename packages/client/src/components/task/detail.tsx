@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { CalendarDays, Link, Trash2 } from "lucide-react";
 import type { Task } from "~/lib/types";
 import { useNotes, updateTask } from "~/lib/db/hooks";
+import { tasksCollection } from "~/lib/db/collections";
 import { useOptimisticUserId } from "~/lib/auth/current-user";
 import {
   Drawer,
@@ -25,6 +26,7 @@ import { useCategoriesById } from "~/lib/hooks/use-categories-by-id";
 import { holders } from "~/lib/task-holders";
 import { othersOnThread, ownerNameOf } from "~/lib/people";
 import { usePeople } from "~/lib/hooks/use-people";
+import { useTextEdit } from "~/lib/hooks/use-text-edit";
 import { isReadyToTick } from "~/lib/ready-to-tick";
 import { useTasks } from "~/lib/db/hooks";
 import { useTaskActions } from "~/components/task/use-actions";
@@ -48,26 +50,6 @@ import {
   useListFiling,
   useSharing,
 } from "~/components/task/detail-people";
-
-/**
- * A field's text, following the task's while it isn't being edited. A blur saves only what the
- * user changed since focusing it, so focusing and leaving never writes back text another device
- * has replaced meanwhile.
- */
-const useTaskText = (saved: string) => {
-  const [text, setText] = useState(saved);
-  const [atFocus, setAtFocus] = useState<string | null>(null);
-  if (atFocus === null && text !== saved) setText(saved);
-  return {
-    text,
-    setText,
-    onFocus: () => setAtFocus(text),
-    onBlur: (save: (text: string) => void) => {
-      if (atFocus !== null && text !== atFocus) save(text);
-      setAtFocus(null);
-    },
-  };
-};
 
 // Underlined only while editing, so the title and details read as text, not a form
 const quietField = "border-transparent focus-visible:border-hint";
@@ -146,8 +128,18 @@ const TaskDetailContent = ({
 }) => {
   const userId = useOptimisticUserId();
   const { handleToggle, handleDelete } = useTaskActions();
-  const title = useTaskText(task.title);
-  const description = useTaskText(task.description ?? "");
+  const isThere = () => tasksCollection.has(task.id);
+  const title = useTextEdit({
+    saved: task.title,
+    save: (text) => updateTask(task.id, { title: text }),
+    isThere,
+  });
+  const description = useTextEdit({
+    saved: task.description ?? "",
+    save: (text) => updateTask(task.id, { description: text || null }),
+    isThere,
+    mayBeEmpty: true,
+  });
   const isDone = task.status === "done";
   const isTopLevel = !task.parentId;
   const dateRef = useRef<HTMLInputElement>(null);
@@ -243,12 +235,7 @@ const TaskDetailContent = ({
                     e.currentTarget.blur();
                   }
                 }}
-                onBlur={() =>
-                  title.onBlur((text) => {
-                    const trimmed = text.trim();
-                    if (trimmed && trimmed !== task.title) updateTask(task.id, { title: trimmed });
-                  })
-                }
+                onBlur={title.onBlur}
                 className={cn(
                   "py-2 text-lg leading-snug font-semibold md:text-lg",
                   quietField,
@@ -281,13 +268,7 @@ const TaskDetailContent = ({
                   autoGrow(e.target);
                 }}
                 onFocus={description.onFocus}
-                onBlur={() =>
-                  description.onBlur((text) => {
-                    const val = text.trim() || null;
-                    if (val !== (task.description ?? null))
-                      updateTask(task.id, { description: val });
-                  })
-                }
+                onBlur={description.onBlur}
                 placeholder="Add details"
                 rows={1}
                 className={cn("py-1.5 text-muted-foreground", quietField)}

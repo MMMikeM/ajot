@@ -5,10 +5,20 @@ import { now } from "~/lib/utils";
 import { tasksCollection } from "~/lib/db/collections";
 import { createOfflineTransaction } from "~/lib/db/offline";
 import { newShare } from "~/lib/db/share-task";
-import type { Taggable } from "~/lib/types";
+import type { Taggable, Task } from "~/lib/types";
 
-/** Returns the new task's id. */
-export const addTask = async (
+/**
+ * Undefined before the tasks have loaded, when the end of the list isn't known: sent without a key,
+ * the server puts the task there. A subtask's siblings are on screen with the task it's added to.
+ */
+const lastSortKey = (parentId: string | null) => {
+  if (!parentId && !tasksCollection.isReady()) return undefined;
+  const siblings = [...tasksCollection.state.values()].filter((t) => t.parentId === parentId);
+  return keyAfter(siblings.map((t) => t.sortOrder));
+};
+
+/** Queued as it's called, so it's kept however soon the page closes. Returns the new task's id. */
+export const addTask = (
   title: string,
   categoryId?: string | null,
   parentId?: string | null,
@@ -16,22 +26,16 @@ export const addTask = async (
   id = nanoid(),
   shareWith: readonly Taggable[] = [],
 ) => {
-  // An insert before the first load settles can leave the collection stuck loading (signed
-  // out, its sync never completes), and the sort order below needs the loaded siblings.
-  await tasksCollection.stateWhenReady();
-
-  const userId = getCurrentUserId();
-
-  const allTasks = [...(tasksCollection.state?.values() ?? [])];
-  const siblings = allTasks.filter((t) => (parentId ? t.parentId === parentId : !t.parentId));
-  const sortOrder = keyAfter(siblings.map((t) => t.sortOrder));
+  // A page that opens straight into an add has nothing reading the tasks yet; the saved ones load
+  // as this returns
+  tasksCollection.startSyncImmediate();
 
   const timestamp = now();
   const tx = createOfflineTransaction({ mutationFnName: "syncTasks" });
   tx.mutate(() =>
     tasksCollection.insert({
       id,
-      userId,
+      userId: getCurrentUserId(),
       categoryId: parentId ? null : (categoryId ?? null),
       assigneeId: null,
       sentById: null,
@@ -40,7 +44,7 @@ export const addTask = async (
       status: "todo",
       description,
       dueDate: null,
-      sortOrder,
+      sortOrder: lastSortKey(parentId ?? null) as Task["sortOrder"],
       createdAt: timestamp,
       updatedAt: timestamp,
       editedAt: null,

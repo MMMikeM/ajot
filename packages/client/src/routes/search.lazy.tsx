@@ -85,8 +85,8 @@ function SearchPage() {
   const open = (taskId: string) =>
     void navigate({ to: "/search/task/$taskId", params: { taskId } });
   const addTo = fromList?.name ?? "Inbox";
-  const add = async () => {
-    const taskId = await addTask(q, fromList?.id ?? null);
+  const add = () => {
+    const taskId = addTask(q, fromList?.id ?? null);
     void navigate({ to: "/" });
     pushActionToast(quoted(q, ` to ${addTo}`, "Added "), {
       label: "Open",
@@ -132,7 +132,7 @@ function SearchPage() {
             }
             if (e.key === "Enter" && searched) {
               if (firstHit) open(firstHit.task.id);
-              else if (canAdd) void add();
+              else if (canAdd) add();
             }
           }}
           enterKeyHint="search"
