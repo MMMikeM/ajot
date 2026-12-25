@@ -21,9 +21,23 @@ const formatDay = (day: Temporal.PlainDate) =>
     new Date(day.year, day.month - 1, day.day),
   );
 
-/** A past due date stays a date, so it reads as when the task was due rather than as its age. */
+/** Undefined for text that isn't a date, which would otherwise take down the page that draws it. */
+const readable = <T>(parse: () => T) => {
+  try {
+    return parse();
+  } catch (err) {
+    if (err instanceof RangeError) return undefined;
+    throw err;
+  }
+};
+
+/**
+ * A past due date stays a date, so it reads as when the task was due rather than as its age. Null
+ * when it isn't a date.
+ */
 export const formatDueDate = (due: string) => {
-  const day = Temporal.PlainDate.from(due.slice(0, 10));
+  const day = readable(() => Temporal.PlainDate.from(due.slice(0, 10)));
+  if (!day) return null;
   const days = daysFromToday(day);
   if (days === 0) return { label: "Today", spoken: "Today", overdue: false };
   if (days === 1) return { label: "Tomorrow", spoken: "Tomorrow", overdue: false };
@@ -32,8 +46,10 @@ export const formatDueDate = (due: string) => {
   return { label, spoken: overdue ? `${label}, overdue` : label, overdue };
 };
 
+/** As written when it isn't a date, so it can be seen and changed. */
 export const formatDueDateTime = (due: string) => {
-  const dt = Temporal.PlainDateTime.from(due);
+  const dt = readable(() => Temporal.PlainDateTime.from(due));
+  if (!dt) return due;
   return dt.toLocaleString(undefined, {
     weekday: "short",
     day: "numeric",
