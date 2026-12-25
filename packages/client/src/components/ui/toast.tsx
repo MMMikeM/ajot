@@ -99,34 +99,41 @@ function ToastItem({ toast, windowBlurred }: { toast: ToastObject; windowBlurred
       className={cn(
         "group/toast",
         "[--gap:0.75rem] [--peek:0.625rem]",
-        "[--scale:calc(max(0,1-(var(--toast-index)*0.075)))]",
+        "[--scale:calc(max(0,1-(var(--toast-index)*0.075)))] data-[expanded]:[--scale:1]",
         "[--height:var(--toast-frontmost-height,var(--toast-height))]",
         "absolute right-0 bottom-0 left-0 w-full origin-bottom select-none",
         "z-[calc(1000-var(--toast-index))]",
         // A toast behind keeps its own height and sits so its top peeks above the front one's,
         // then is clipped to the front one's height, so stacking never changes a toast's size
-        "[--stacked:translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)-(var(--toast-index)*var(--peek))-var(--height)+(var(--scale)*var(--toast-height))))_scale(var(--scale))]",
-        "[transform:var(--stacked)]",
-        "[--behind:min(1,var(--toast-index))]",
+        "[--rest:calc((var(--scale)*var(--toast-height))-var(--height)-(var(--toast-index)*var(--peek)))]",
+        // Hovered, tapped or focused, they fan out, so every Undo can be pressed: upwards, or down
+        // over an open sheet, where they start near the top of the screen
+        "[--down:0] [body:has([data-slot=drawer-content][data-open])_&]:[--down:1]",
+        "[--fan:calc(var(--toast-offset-y)+var(--toast-index)*var(--gap))]",
+        "data-[expanded]:[--rest:calc(var(--fan)*(2*var(--down)-1)+(var(--toast-height)-var(--height))*var(--down))]",
+        "[--placed:translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)+var(--rest)))_scale(var(--scale))]",
+        "[transform:var(--placed)]",
+        "[--behind:min(1,var(--toast-index))] data-[expanded]:[--behind:0]",
         "[clip-path:inset(-2rem_-2rem_calc((var(--toast-height)-var(--height))*var(--behind)-2rem*(1-var(--behind)))_-2rem)]",
-        // Hover-gap bridge so pointer can reach lower toasts
-        "after:absolute after:top-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-['']",
-        "overflow-hidden rounded-lg border border-border bg-card shadow-lg",
+        // Covers the gap to the next one, so a pointer crossing it doesn't fold them away
+        "after:absolute after:top-full after:left-0 after:hidden after:h-[calc(var(--gap)+1px)] after:w-full after:content-[''] data-[expanded]:after:block",
+        "rounded-lg border border-border bg-card shadow-lg",
         "data-[starting-style]:[transform:translateY(150%)]",
         "data-[ending-style]:opacity-0",
         "data-[limited]:opacity-0",
-        "[&[data-ending-style]:not([data-limited]):not([data-swipe-direction])]:[transform:translateY(150%)]",
-        "data-[ending-style]:data-[swipe-direction=right]:[transform:translateX(calc(var(--toast-swipe-movement-x)+150%))_translateY(0)]",
-        "data-[ending-style]:data-[swipe-direction=left]:[transform:translateX(calc(var(--toast-swipe-movement-x)-150%))_translateY(0)]",
-        "data-[ending-style]:data-[swipe-direction=up]:[transform:translateY(calc(var(--toast-swipe-movement-y)-150%))]",
-        "data-[ending-style]:data-[swipe-direction=down]:[transform:translateY(calc(var(--toast-swipe-movement-y)+150%))]",
+        "[&[data-ending-style]:not([data-expanded]):not([data-limited]):not([data-swipe-direction])]:[transform:translateY(150%)]",
+        "data-[ending-style]:data-[swipe-direction=right]:[transform:translateX(calc(var(--toast-swipe-movement-x)+150%))_translateY(var(--rest))]",
+        "data-[ending-style]:data-[swipe-direction=left]:[transform:translateX(calc(var(--toast-swipe-movement-x)-150%))_translateY(var(--rest))]",
+        "data-[ending-style]:data-[swipe-direction=up]:[transform:translateY(calc(var(--toast-swipe-movement-y)+var(--rest)-150%))]",
+        "data-[ending-style]:data-[swipe-direction=down]:[transform:translateY(calc(var(--toast-swipe-movement-y)+var(--rest)+150%))]",
         "[transition:transform_0.5s_cubic-bezier(0.22,1,0.36,1),opacity_0.5s,clip-path_0.5s_cubic-bezier(0.22,1,0.36,1)]",
-        "motion-reduce:data-[starting-style]:[transform:var(--stacked)] motion-reduce:data-[starting-style]:opacity-0",
-        "motion-reduce:[&[data-ending-style]:not([data-limited]):not([data-swipe-direction])]:[transform:var(--stacked)]",
+        "motion-reduce:[transition:opacity_0.5s]",
+        "motion-reduce:data-[starting-style]:[transform:var(--placed)] motion-reduce:data-[starting-style]:opacity-0",
+        "motion-reduce:data-[ending-style]:[transform:var(--placed)]!",
       )}
     >
-      <Toast.Content className="py-2.5 pr-2.5 pl-4">
-        <div className="flex items-center gap-2 text-sm">
+      <Toast.Content className="relative overflow-hidden rounded-[calc(var(--radius-lg)-1px)] py-2.5 pr-2.5 pl-4 touch:py-1.5">
+        <div className="flex items-center gap-2 text-sm touch:min-h-11">
           {/* select-text: the invite fallback toast holds a link to copy */}
           <Toast.Title
             className={cn(
@@ -146,7 +153,7 @@ function ToastItem({ toast, windowBlurred }: { toast: ToastObject; windowBlurred
           </Toast.Title>
           {onUndo && (
             <Toast.Action
-              render={<Button variant="link" className="h-8 px-2 touch:h-9" />}
+              render={<Button variant="link" size="sm" className="px-2 touch:px-2" />}
               aria-keyshortcuts={UNDO_KEYS}
               onClick={() => pressUndo(toast.id, onUndo)}
             >
@@ -155,7 +162,7 @@ function ToastItem({ toast, windowBlurred }: { toast: ToastObject; windowBlurred
           )}
           {action && (
             <Toast.Action
-              render={<Button variant="link" className="h-8 px-2 touch:h-9" />}
+              render={<Button variant="link" size="sm" className="px-2 touch:px-2" />}
               onClick={() => {
                 toastManager.close(toast.id);
                 action.run();

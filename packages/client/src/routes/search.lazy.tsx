@@ -7,6 +7,7 @@ import { MAX_TITLE } from "@newtab-todo/shared/field-limits";
 import { CategorySidebar } from "~/components/category-nav/CategorySidebar";
 import { SearchResults } from "~/components/search/results";
 import { moveRowFocus } from "~/components/task/row-focus";
+import { TaskSheet } from "~/components/task/task-sheet";
 import { useTaskActions } from "~/components/task/use-actions";
 import { Button } from "~/components/ui/button";
 import { useCategories, useNotes, useTasks } from "~/lib/db/hooks";
@@ -207,6 +208,7 @@ function SearchPage() {
       </div>
 
       <Outlet />
+      <TaskSheet page="/search" />
     </>
   );
 }

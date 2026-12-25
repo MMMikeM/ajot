@@ -6,7 +6,8 @@ import { useNavContext } from "~/lib/state/nav-context";
 
 export const useCategoryNavState = (onRename: (id: string, name: string) => void) => {
   const [renameId, setRenameId] = useState("");
-  const [sharingCategoryId, setSharingCategoryId] = useState<string | null>(null);
+  // Kept until the sheet has slid away, so it still names its list on the way
+  const [sharing, setSharing] = useState<{ categoryId: string; open: boolean } | null>(null);
   const renameRef = useRef<HTMLInputElement>(null);
   const { data: lists = [] } = useCategories();
   const rename = useTextEdit({
@@ -40,8 +41,12 @@ export const useCategoryNavState = (onRename: (id: string, name: string) => void
     renamingId,
     renameValue: rename.text,
     setRenameValue: rename.setText,
-    sharingCategoryId,
-    setSharingCategoryId,
+    openShareSheet: (categoryId: string) => setSharing({ categoryId, open: true }),
+    shareSheet: sharing && {
+      ...sharing,
+      onClose: () => setSharing({ ...sharing, open: false }),
+      onClosed: () => setSharing(null),
+    },
     submitRename,
     startRename,
     renameRef,

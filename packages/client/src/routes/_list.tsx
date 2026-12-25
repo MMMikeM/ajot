@@ -3,6 +3,7 @@ import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
 import { TaskInputBar } from "~/components/task/input-bar";
 import { SyncHint } from "~/components/SyncHint";
 import { SetupHint } from "~/components/SetupHint";
+import { TaskSheet } from "~/components/task/task-sheet";
 import { TaskView } from "~/components/task/view";
 import { CategoryHeader } from "~/components/category-nav/CategoryHeader";
 
@@ -30,6 +31,7 @@ function TaskListView() {
             onSelectTask={(taskId) => navigate({ to: "/task/$taskId", params: { taskId } })}
           />
           <Outlet />
+          <TaskSheet page="/" />
         </div>
       </div>
     </>

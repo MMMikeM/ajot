@@ -91,8 +91,9 @@ function DroppablePill({
   return <>{children(ref, isDropTarget)}</>;
 }
 
-// By slot, not role: a toast is a role="dialog" too
-const OPEN_DIALOG = '[data-slot="drawer-content"], [data-slot="alert-dialog-content"]';
+// By slot, not role: a toast is a role="dialog" too. One sliding away is still here, but not open.
+const OPEN_DIALOG =
+  '[data-slot="drawer-content"][data-open], [data-slot="alert-dialog-content"][data-open]';
 
 /**
  * `/` opens search, unless something is being typed: the capture input is focused on every new tab,
@@ -137,8 +138,8 @@ export function CategorySidebar({ reorderable = true }: { reorderable?: boolean 
     renamingId,
     renameValue,
     setRenameValue,
-    sharingCategoryId,
-    setSharingCategoryId,
+    openShareSheet,
+    shareSheet,
     submitRename,
     startRename,
     renameRef,
@@ -239,7 +240,7 @@ export function CategorySidebar({ reorderable = true }: { reorderable?: boolean 
                       isOwned={isOwned}
                       onRenameStart={startRename}
                       onSetColor={handleSetColor}
-                      onShare={setSharingCategoryId}
+                      onShare={openShareSheet}
                       onDelete={handleDelete}
                       onLeave={handleLeave}
                     />
@@ -369,13 +370,7 @@ export function CategorySidebar({ reorderable = true }: { reorderable?: boolean 
         )}
       </nav>
 
-      {sharingCategoryId && (
-        <CategoryCollabSheet
-          categoryId={sharingCategoryId}
-          open={!!sharingCategoryId}
-          onClose={() => setSharingCategoryId(null)}
-        />
-      )}
+      {shareSheet && <CategoryCollabSheet key={shareSheet.categoryId} {...shareSheet} />}
       <DeleteCategoryDialog {...deleteDialog} />
     </>
   );

@@ -4,6 +4,7 @@ import { createLazyFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-
 import { ChevronLeft } from "lucide-react";
 import { CategorySidebar } from "~/components/category-nav/CategorySidebar";
 import { AddTaskInput } from "~/components/task/add-input";
+import { TaskSheet } from "~/components/task/task-sheet";
 import { Button } from "~/components/ui/button";
 import { listRowVariants } from "~/components/ui/list-row";
 import { useOptimisticUserId } from "~/lib/auth/current-user";
@@ -153,6 +154,7 @@ function PersonPage() {
         </div>
       </div>
       <Outlet />
+      <TaskSheet page={{ person: userId }} />
     </>
   );
 }

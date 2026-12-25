@@ -5,12 +5,16 @@ import { toastManager } from "~/lib/undo-toast";
 const AGAIN_WITHIN_MS = 2000;
 
 type IndexedState = { __TSR_index?: number };
-const atFirstEntry = (state: unknown) => ((state as IndexedState).__TSR_index ?? 0) === 0;
+const indexOf = (state: unknown) => (state as IndexedState).__TSR_index ?? 0;
+const atFirstEntry = (state: unknown) => indexOf(state) === 0;
 
 // Firefox reports an installed app as minimal-ui, since it keeps its own navigation controls
 const INSTALLED_MODES = ["standalone", "minimal-ui", "fullscreen"];
 const isInstalled = () =>
   INSTALLED_MODES.some((mode) => window.matchMedia(`(display-mode: ${mode})`).matches);
+
+/** Whether back leaves the app: installed, the entry beneath the first page is only its spare */
+export const isFirstPage = (state: unknown) => indexOf(state) <= (isInstalled() ? 1 : 0);
 
 /**
  * Back skips an entry the user never interacted with before the page added the one above it
@@ -46,8 +50,17 @@ export const useLeaveGuard = () => {
     const stopWaiting = onFirstInteraction(guard);
 
     let rearm: ReturnType<typeof setTimeout> | undefined;
-    const unsubscribe = history.subscribe(() => {
-      if (!atFirstEntry(history.location.state) || rearm) return;
+    let firstPage = history.location.href;
+    const unsubscribe = history.subscribe(({ action }: { action: { type: string } }) => {
+      const { href, state } = history.location;
+      if (!atFirstEntry(state) || action.type === "REPLACE") {
+        if (indexOf(state) <= 1) firstPage = href;
+        return;
+      }
+      if (rearm) return;
+      // It may have replaced itself since, as closing a task opened by its link does, and the spare
+      // would show what it was
+      if (firstPage !== href) history.replace(firstPage);
       toastManager.add({ title: "Press back again to leave", timeout: AGAIN_WITHIN_MS, data: {} });
       rearm = setTimeout(() => {
         rearm = undefined;

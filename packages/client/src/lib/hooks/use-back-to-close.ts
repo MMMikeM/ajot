@@ -6,6 +6,8 @@ const SHEET = "ajot-sheet";
 // the closing slide; so it waits until the sheet has gone
 const CLOSE_MS = 300;
 let pendingBack: ReturnType<typeof setTimeout> | undefined;
+// Bottom first: one can open over another, as a list's Share does over the phone's lists
+const openSheets: object[] = [];
 
 /**
  * Back (Android's button or gesture) closes an open sheet rather than leaving the page. A sheet
@@ -19,22 +21,29 @@ export const useBackToClose = (open: boolean, close: () => void) => {
   useEffect(() => {
     if (!open) return;
     const history = router.history;
-    const isSheetEntry = () => !!(history.location.state as Record<string, unknown>)[SHEET];
+    const sheetEntries = () =>
+      Number((history.location.state as Record<string, unknown>)[SHEET] ?? 0);
     // Reopened before the last close took its entry off: that entry serves this one too
-    const reusable = pendingBack !== undefined && isSheetEntry();
+    const reusable = pendingBack !== undefined && sheetEntries() > openSheets.length;
     clearTimeout(pendingBack);
     pendingBack = undefined;
     if (!reusable)
-      history.push(history.location.href, { ...history.location.state, [SHEET]: true });
+      history.push(history.location.href, {
+        ...history.location.state,
+        [SHEET]: sheetEntries() + 1,
+      });
+    const sheet = {};
+    openSheets.push(sheet);
     const unsubscribe = history.subscribe(() => {
-      if (!isSheetEntry()) onBack();
+      if (openSheets.indexOf(sheet) >= sheetEntries()) onBack();
     });
     return () => {
       unsubscribe();
-      if (!isSheetEntry()) return;
+      openSheets.splice(openSheets.indexOf(sheet), 1);
+      if (sheetEntries() <= openSheets.length) return;
       pendingBack = setTimeout(() => {
         pendingBack = undefined;
-        if (isSheetEntry()) history.back();
+        if (sheetEntries() > openSheets.length) history.back();
       }, CLOSE_MS);
     };
   }, [open, router]);

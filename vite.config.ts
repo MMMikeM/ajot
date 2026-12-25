@@ -48,6 +48,12 @@ const arbitraryValues = {
   message: "Arbitrary value: use a theme token or a scale value instead.",
 };
 
+// The function above lets these through, but a colour always has a token to be
+const arbitraryColors = {
+  pattern: "\\[[^\\[\\]]*\\b(?:oklch|oklab|lch|lab|rgba?|hsla?|hwb|color|color-mix)\\(",
+  message: "Colour written into a class: add a token for it to app.css instead.",
+};
+
 // An override's options for a rule replace the ones before it rather than adding to them, so each
 // override below lists every ban that applies to its files
 export default defineConfig({
@@ -74,7 +80,10 @@ export default defineConfig({
       "better-tailwindcss/no-conflicting-classes": ["error"],
       "better-tailwindcss/no-duplicate-classes": ["error"],
       "better-tailwindcss/no-deprecated-classes": ["error"],
-      "better-tailwindcss/no-restricted-classes": ["error", { restrict: [arbitraryValues] }],
+      "better-tailwindcss/no-restricted-classes": [
+        "error",
+        { restrict: [arbitraryValues, arbitraryColors] },
+      ],
     },
     overrides: [
       {
@@ -104,7 +113,9 @@ export default defineConfig({
       // shadcn writes arbitrary values into the primitives, and a regenerate brings them back
       {
         files: ["packages/client/src/components/ui/**"],
-        rules: { "better-tailwindcss/no-restricted-classes": ["off"] },
+        rules: {
+          "better-tailwindcss/no-restricted-classes": ["error", { restrict: [arbitraryColors] }],
+        },
       },
       {
         files: ["packages/client/src/routes/**", "packages/client/src/components/**"],

@@ -165,6 +165,9 @@ const DrawerClose = (props: ComponentProps<typeof DrawerPrimitive.Close>) => (
 /** Whether the sheet has finished sliding in, and with it the focus and scroll its opening sets */
 const useSheetSettled = () => use(SheetContext).settled;
 
+/** False from the moment it starts to close, though it stays until it has slid away */
+const useSheetOpen = () => use(SheetContext).open;
+
 export {
   Drawer,
   DrawerClose,
@@ -172,5 +175,6 @@ export {
   DrawerHeader,
   DrawerTitle,
   DrawerDescription,
+  useSheetOpen,
   useSheetSettled,
 };

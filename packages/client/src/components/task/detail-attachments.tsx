@@ -1,5 +1,4 @@
-import { useRef, useState, type PointerEvent } from "react";
-import { Dialog } from "@base-ui/react/dialog";
+import { useRef, useState, type PointerEvent, type RefObject } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -25,6 +24,14 @@ import { loadBlob, useAttachmentFile } from "~/lib/attachments/files";
 import { useAttachments, type AttachmentItem } from "~/lib/attachments/use-attachments";
 import { pushUndoToast, quoted, toastManager } from "~/lib/undo-toast";
 import { Button } from "~/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import { useSheetOpen } from "~/components/ui/drawer";
 import { RevealGroup } from "~/components/ui/reveal-button";
 import { AddRow, DetailRow, ItemRow, lineButton } from "~/components/task/detail-row";
 import { DeleteItemButton, SectionHeading } from "~/components/task/detail-items";
@@ -84,6 +91,7 @@ const Tile = ({ item, onOpen }: { item: AttachmentItem; onOpen: () => void }) =>
   return (
     <button
       type="button"
+      data-picture={item.id}
       onClick={onOpen}
       aria-label={labelOf(item)}
       className={cn(imageButton, "aspect-square")}
@@ -109,6 +117,7 @@ const SoleImage = ({ item, onOpen }: { item: AttachmentItem; onOpen: () => void 
   return (
     <button
       type="button"
+      data-picture={item.id}
       onClick={onOpen}
       aria-label={labelOf(item)}
       className={cn(imageButton, "block w-fit max-w-full")}
@@ -192,52 +201,58 @@ const Viewer = ({
   items,
   viewing,
   grant,
+  attachRow,
   onView,
   onClose,
 }: {
   items: AttachmentItem[];
   viewing: string | null;
   grant: Grant | undefined;
+  attachRow: RefObject<HTMLButtonElement | null>;
   onView: (id: string) => void;
   onClose: () => void;
 }) => {
+  const sheetOpen = useSheetOpen();
   const index = items.findIndex((item) => item.id === viewing);
-  const item = items[index];
+  // The last one shown stays while the viewer fades out, closed or deleted
+  const [last, setLast] = useState<{ item: AttachmentItem; index: number; of: number }>();
+  if (index >= 0 && items[index] !== last?.item)
+    setLast({ item: items[index]!, index, of: items.length });
   const step = (by: number) => {
     if (index < 0 || items.length < 2) return;
     onView(items[(index + by + items.length) % items.length]!.id);
   };
+  // Deleted, it takes the tile that would get the focus back with it, so the next one does
+  const focusAfter = () => {
+    if (!last || items.some((item) => item.id === last.item.id)) return true;
+    const next = items[last.index] ?? items.at(-1);
+    const tile = next && document.querySelector<HTMLElement>(`[data-picture="${next.id}"]`);
+    return tile ?? attachRow.current ?? true;
+  };
   return (
-    <Dialog.Root open={!!item} onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal>
-        {/* Nested in the task's sheet, whose backdrop Base UI would otherwise let stand in */}
-        <Dialog.Backdrop
-          forceRender
-          className="fixed inset-0 z-50 bg-[oklch(0.1_0.012_262)] transition-opacity duration-200 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0"
-        />
-        <Dialog.Popup
-          className="fixed inset-0 z-50 flex flex-col pt-[max(env(safe-area-inset-top,0px),var(--banner-h,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom))] text-foreground transition-opacity duration-200 outline-none data-[ending-style]:opacity-0 data-[starting-style]:opacity-0"
-          onKeyDown={(e) => {
-            if (e.key === "ArrowLeft") step(-1);
-            if (e.key === "ArrowRight") step(1);
-          }}
-        >
-          {item && (
-            <ViewerContent
-              key={item.id}
-              item={item}
-              position={items.length > 1 ? `${index + 1} of ${items.length}` : undefined}
-              canDelete={canDeleteAttachment(item, grant)}
-              onStep={items.length > 1 ? step : undefined}
-              onDelete={() => {
-                onClose();
-                void deleteWithUndo(item);
-              }}
-            />
-          )}
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <Dialog open={index >= 0 && sheetOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        finalFocus={focusAfter}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowLeft") step(-1);
+          if (e.key === "ArrowRight") step(1);
+        }}
+      >
+        {last && (
+          <ViewerContent
+            key={last.item.id}
+            item={last.item}
+            position={last.of > 1 ? `${last.index + 1} of ${last.of}` : undefined}
+            canDelete={canDeleteAttachment(last.item, grant)}
+            onStep={last.of > 1 ? step : undefined}
+            onDelete={() => {
+              onClose();
+              void deleteWithUndo(last.item);
+            }}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   );
 };
 
@@ -269,18 +284,18 @@ const ViewerContent = ({
     <>
       <div className="flex items-center gap-3 px-4 py-2 touch:px-5">
         <div className="flex min-w-0 flex-1 flex-col">
-          <Dialog.Title dir="auto" className="truncate text-sm font-medium">
+          <DialogTitle dir="auto" className="truncate">
             {item.name}
-          </Dialog.Title>
-          <Dialog.Description className="text-xs text-hint">
+          </DialogTitle>
+          <DialogDescription>
             {[position, formatSize(item.size)].filter(Boolean).join(" · ")}
-          </Dialog.Description>
+          </DialogDescription>
         </div>
-        <Dialog.Close
+        <DialogClose
           render={<Button variant="subtle" size="default" icon bleed="end" aria-label="Close" />}
         >
           <X />
-        </Dialog.Close>
+        </DialogClose>
       </div>
       <div
         className="relative flex min-h-0 flex-1 touch-pan-y items-center justify-center px-2"
@@ -385,6 +400,7 @@ export const Attachments = ({
   const items = useAttachments(taskId);
   const [viewing, setViewing] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const attachRowRef = useRef<HTMLButtonElement>(null);
   if (!config && items.length === 0) return null;
   const images = items.filter((item) => item.hasThumb);
   const files = items.filter((item) => !item.hasThumb);
@@ -419,7 +435,7 @@ export const Attachments = ({
       ))}
       {config && canAttach && (
         <>
-          <AddRow icon={<Paperclip />} onClick={() => inputRef.current?.click()}>
+          <AddRow ref={attachRowRef} icon={<Paperclip />} onClick={() => inputRef.current?.click()}>
             Attach a file
           </AddRow>
           {/* No accept or capture, so a phone offers its library, camera and files */}
@@ -440,6 +456,7 @@ export const Attachments = ({
         items={images}
         viewing={viewing}
         grant={grant}
+        attachRow={attachRowRef}
         onView={setViewing}
         onClose={() => setViewing(null)}
       />

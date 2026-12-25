@@ -61,8 +61,8 @@ function CategoryMobileSheet() {
     renamingId,
     renameValue,
     setRenameValue,
-    sharingCategoryId,
-    setSharingCategoryId,
+    openShareSheet,
+    shareSheet,
     submitRename,
     startRename,
     renameRef,
@@ -292,7 +292,7 @@ function CategoryMobileSheet() {
                         startRename(id, name);
                       }}
                       onSetColor={handleSetColor}
-                      onShare={setSharingCategoryId}
+                      onShare={openShareSheet}
                       onDelete={handleDelete}
                       onLeave={(id) => {
                         setOptionsOpen(false);
@@ -309,13 +309,7 @@ function CategoryMobileSheet() {
         </DrawerContent>
       </Drawer>
 
-      {sharingCategoryId && (
-        <CategoryCollabSheet
-          categoryId={sharingCategoryId}
-          open={!!sharingCategoryId}
-          onClose={() => setSharingCategoryId(null)}
-        />
-      )}
+      {shareSheet && <CategoryCollabSheet key={shareSheet.categoryId} {...shareSheet} />}
       <DeleteCategoryDialog {...deleteDialog} />
     </>
   );

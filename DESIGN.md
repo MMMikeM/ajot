@@ -22,6 +22,7 @@ colors:
   destructive: "oklch(0.704 0.191 22.216)"
   destructive-subtle: "oklch(0.22 0.04 22)"
   pending: "oklch(0.7 0.1 75)"
+  viewer-backdrop: "oklch(0.1 0.012 262)"
   face-slate: "oklch(0.46 0.06 228)"
   face-iris: "oklch(0.46 0.06 275)"
   face-plum: "oklch(0.46 0.06 325)"
@@ -205,7 +206,7 @@ A near-monochrome ink palette: blue-black surfaces, slate secondary text and war
 
 ## Elevation & Depth
 
-Flat at rest. Depth comes from tonal layering (background, then surface, surface-muted and surface-raised) over a textured backdrop: SVG fractal noise blended with `soft-light`, a cool, moonlit radial bloom from the top, darkening towards the bottom, and soft side vignettes. The gradients paint first as CSS (`index.html`), then a WebGL canvas (`lib/desk.ts`) redraws them in floats with one level of dither, since the CSS ones band into stripes on 8-bit screens; the two must stay matched, and the CSS stays where WebGL is unavailable. Shadows appear only on floating layers: `shadow-sheet` (a white hairline ring plus a long, soft drop) under the desktop sheet, `shadow-md` on popovers and `shadow-lg` on toasts. Bottom sheets sit over a dim, lightly blurred backdrop (`oklch(0.06 0.012 262 / 40%)`).
+Flat at rest. Depth comes from tonal layering (background, then surface, surface-muted and surface-raised) over a textured backdrop: SVG fractal noise blended with `soft-light`, a cool, moonlit radial bloom from the top, darkening towards the bottom, and soft side vignettes. The gradients paint first as CSS (`index.html`), then a WebGL canvas (`lib/desk.ts`) redraws them in floats with one level of dither, since the CSS ones band into stripes on 8-bit screens; the two must stay matched, and the CSS stays where WebGL is unavailable. Shadows appear only on floating layers: `shadow-sheet` (a white hairline ring plus a long, soft drop) under the desktop sheet, `shadow-md` on popovers and `shadow-lg` on toasts. Bottom sheets sit over a dim, lightly blurred backdrop (`oklch(0.06 0.012 262 / 40%)`), and a picture opened from a task over an opaque one (`viewer-backdrop`).
 
 ## Shapes
 
@@ -269,6 +270,7 @@ Flat at rest. Depth comes from tonal layering (background, then surface, surface
 
 ### Task Detail Sheet
 
+- It slides up when opened and away however it's closed: Escape, a swipe (from where the finger let go), a press beside it, Back, or the task being deleted, here or on another device. The list behind takes presses and the keyboard as soon as it starts to close. Under reduced motion it fades instead.
 - Everything adds where it lives. What a task has shows as it is; what it doesn't have yet is a quiet `hint` line in its place ("Add a date", "Share", "Assign", "Add a subtask", "Add a note"), its icon in the gutter brightening with its words. Icons hang in a gutter under the checkbox, so values start at the title's left edge. A line opens its field in the same place, focused within the tap so a phone raises its keyboard, and the field stays until the sheet closes; "Add a date" opens the native picker.
 - **Header,** under the drag handle: where the task sits on the left, its trash can on the right. A top-level task shows its list's dot and name with a chevron, which opens the list picker; Inbox shows the Inbox dot. When the viewer can't move it (it's in a list that's someone else's to arrange), the name is plain text. A subtask shows "Subtask of …" with a corner-up arrow instead, which opens that task's sheet in place, so closing it lands on the list. The header text is Body Small in `muted-foreground`, quieter than anything below it.
 - Then the title and checkbox, and the details (the description) under them, always there with an "Add details" placeholder and no underline until it's being edited. Each web address in the details shows again under them as a Leaf Green link line with the link glyph in the gutter, opening in a new tab, since the field itself can't be followed; its label drops `https://`, so the site leads. Then the facts: the date, the people (whoever it's shared with, each with Remove, then "Share with someone else"; or "Everyone in Home can see this" for a shared list), and the assignee. A subtask has no sharing, assignee or list of its own; when the task it's in is shared it says so, "With Sarah Murray, like the task it's in", naming everyone who can see it but the viewer, its owner included.
@@ -294,6 +296,7 @@ Flat at rest. Depth comes from tonal layering (background, then surface, surface
 - Surface card, bottom centre, with a countdown bar (`primary` at 40%, so it reads against the card) animated with `scaleX`. The bar follows the toast's own timeout, pauses while the stack is hovered or focused, and is absent for toasts without a timeout and under reduced motion. An Undo lasts 5s with a pointer and 8s on touch; it and its bar pause while the window is unfocused or the page hidden, so switching apps doesn't spend it. Dismiss is an icon button. On desktop they sit inside the sheet, centred on the list column; on touch they sit above the input bar (`--input-bar-h`). While a sheet is open they move above it, to the top of the screen (or of the desktop sheet's inset), on a layer above the sheet so Undo can be pressed without dismissing it. ⌘Z / Ctrl+Z presses the newest Undo, outside a field holding text, since an open sheet keeps Tab inside it.
 - An Undo toast names what it brings back, so a stack of them says which is which: "“Renew passport” done", "“Work” and its tasks deleted", "Removed Sarah Murray". Tasks, notes and lists come first, quoted, so the name gets the most room; people aren't quoted. It stays on one line: a long name is cut short with an ellipsis, never the words around it. Other toasts, such as an error or the invite link, wrap.
 - A toast behind the front one keeps its own height: it is moved and scaled so its top peeks above the front one's, and clipped to the front one's height, so stacking never resizes a toast.
+- Hovered, focused from the keyboard (F6) or tapped, the stack fans out, 0.75rem apart, so every Undo can be pressed: upwards, or down over an open sheet, where the toasts start at the top of the screen. The pointer leaving, or a tap elsewhere, folds it again. Under reduced motion it jumps between the two.
 
 ### Update Banner
 

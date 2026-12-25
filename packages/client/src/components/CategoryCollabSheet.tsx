@@ -35,10 +35,13 @@ export function CategoryCollabSheet({
   categoryId,
   open,
   onClose,
+  onClosed,
 }: {
   categoryId: string;
   open: boolean;
   onClose: () => void;
+  /** Once it has slid away */
+  onClosed: () => void;
 }) {
   useBackToClose(open, onClose);
   const [addedLastContact, setAddedLastContact] = useState(false);
@@ -88,6 +91,9 @@ export function CategoryCollabSheet({
         setAddedLastContact(false);
         onClose();
       })}
+      onOpenChangeComplete={(next) => {
+        if (!next) onClosed();
+      }}
     >
       <DrawerContent className={dockedSheet}>
         <DrawerHeader className="gap-1 px-6 pt-4 pb-2 touch:px-5">

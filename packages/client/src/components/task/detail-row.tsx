@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode } from "react";
+import { type ComponentProps, type ReactNode, type Ref } from "react";
 import { tv, type VariantProps } from "tailwind-variants";
 import { ListRow } from "~/components/ui/list-row";
 import { cn } from "~/lib/utils";
@@ -57,10 +57,12 @@ export const DetailRow = ({
 
 /** The whole line is the control, so the icon in the gutter brightens with its words. */
 export const AddRow = ({
+  ref,
   icon,
   onClick,
   children,
 }: {
+  ref?: Ref<HTMLButtonElement>;
   icon: ReactNode;
   onClick: () => void;
   children: ReactNode;
@@ -68,6 +70,7 @@ export const AddRow = ({
   const { root, gutter, body } = detailRow({ content: "line" });
   return (
     <button
+      ref={ref}
       type="button"
       onClick={onClick}
       className={root({ class: [lineButton, quietText, "w-full"] })}

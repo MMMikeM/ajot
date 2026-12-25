@@ -23,7 +23,7 @@ import { AddRow } from "~/components/task/detail-row";
 import { SectionHeading, useInlineEdit } from "~/components/task/detail-items";
 import { pushActionToast, pushUndoToast, quoted } from "~/lib/undo-toast";
 import { cn } from "~/lib/utils";
-import { useSheetSettled } from "~/components/ui/drawer";
+import { useSheetOpen, useSheetSettled } from "~/components/ui/drawer";
 import { closeThreadShown } from "~/lib/sync/register-sw";
 
 const listed = (names: string[]) => {
@@ -208,21 +208,24 @@ export const Thread = ({
   const endRef = useRef<HTMLDivElement>(null);
   const count = messages.length;
   const lastIsMine = messages.at(-1)?.userId === me?.id;
-  useEffect(() => closeThreadShown(task.id), [task.id, count]);
+  const open = useSheetOpen();
+  useEffect(() => {
+    if (open) closeThreadShown(task.id);
+  }, [open, task.id, count]);
 
-  // Read once it's on screen; a sheet left open in a hidden tab reads nothing new
+  // Read once it's on screen; a sheet left open in a hidden tab, or sliding away, reads nothing new
   const seenUpTo = messages
     .filter((message) => !isSending(message))
     .reduce((latest, message) => (message.receivedAt > latest ? message.receivedAt : latest), "");
   useEffect(() => {
-    if (!seenUpTo) return;
+    if (!open || !seenUpTo) return;
     const read = () => {
       if (document.visibilityState === "visible") markThreadRead(task.id, seenUpTo);
     };
     read();
     document.addEventListener("visibilitychange", read);
     return () => document.removeEventListener("visibilitychange", read);
-  }, [task.id, seenUpTo]);
+  }, [open, task.id, seenUpTo]);
 
   // What you've just sent comes into view above the composer, as in any chat
   useEffect(() => {

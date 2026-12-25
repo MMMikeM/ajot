@@ -1,7 +1,7 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { CalendarDays, Link, Trash2 } from "lucide-react";
 import type { Task } from "~/lib/types";
-import { useNotes, updateTask } from "~/lib/db/hooks";
+import { deleteTask, useNotes, updateTask } from "~/lib/db/hooks";
 import { tasksCollection } from "~/lib/db/collections";
 import { useOptimisticUserId } from "~/lib/auth/current-user";
 import {
@@ -10,6 +10,7 @@ import {
   DrawerHeader,
   DrawerTitle,
   DrawerDescription,
+  useSheetOpen,
 } from "~/components/ui/drawer";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
@@ -28,6 +29,7 @@ import { othersOnThread, ownerNameOf } from "~/lib/people";
 import { usePeople } from "~/lib/hooks/use-people";
 import { useTextEdit } from "~/lib/hooks/use-text-edit";
 import { isReadyToTick } from "~/lib/ready-to-tick";
+import { pushUndoToast, quoted } from "~/lib/undo-toast";
 import { useTasks } from "~/lib/db/hooks";
 import { useTaskActions } from "~/components/task/use-actions";
 import { AddRow, DetailRow, ItemRow, lineButton } from "~/components/task/detail-row";
@@ -59,17 +61,24 @@ function TaskDetail({
   at,
   open,
   onClose,
+  onClosed,
   onOpenTask,
 }: {
-  taskId: string | null;
+  taskId: string;
   at?: "conversation";
   open: boolean;
   onClose: () => void;
+  /** Once it has slid away */
+  onClosed: () => void;
   onOpenTask: (taskId: string) => void;
 }) {
-  const { data: allTasks, isLoading: tasksLoading } = useTasks();
-
-  if (!taskId || !open) return null;
+  const { data: tasks, isLoading: tasksLoading } = useTasks();
+  // The tasks as they were with this one among them, for the sheet to show as it slides away after
+  // the task is deleted
+  const [tasksWithIt, setTasksWithIt] = useState(tasks);
+  const isHere = !!tasks?.some((t) => t.id === taskId);
+  if (isHere && tasks !== tasksWithIt) setTasksWithIt(tasks);
+  const allTasks = isHere ? tasks : tasksWithIt;
 
   const task = allTasks?.find((t) => t.id === taskId);
 
@@ -81,6 +90,9 @@ function TaskDetail({
       onOpenChange={keepOpenOnToastPress((next) => {
         if (!next) onClose();
       })}
+      onOpenChangeComplete={(next) => {
+        if (!next) onClosed();
+      }}
     >
       {/* On touch its top leaves room for the toast viewport, which moves above an open sheet */}
       <DrawerContent
@@ -111,6 +123,9 @@ function TaskDetail({
   );
 }
 
+// A task opened as another's sheet closes takes over that sheet, and where it was scrolled to
+const scrollToTop = (content: HTMLElement | null) => content?.parentElement?.scrollTo({ top: 0 });
+
 const TaskDetailContent = ({
   task,
   parent,
@@ -127,7 +142,7 @@ const TaskDetailContent = ({
   onOpenTask: (taskId: string) => void;
 }) => {
   const userId = useOptimisticUserId();
-  const { handleToggle, handleDelete } = useTaskActions();
+  const { handleToggle } = useTaskActions();
   const isThere = () => tasksCollection.has(task.id);
   const title = useTextEdit({
     saved: task.title,
@@ -158,11 +173,18 @@ const TaskDetailContent = ({
     listName: sharing.sharedList?.name,
   };
   const attachments = useAttachmentsConfig();
-  const dragging = useAttachFromPasteAndDrop(task.id, canEdit ? attachments?.maxBytes : undefined);
+  const open = useSheetOpen();
+  const dragging = useAttachFromPasteAndDrop(
+    task.id,
+    open && canEdit ? attachments?.maxBytes : undefined,
+  );
 
   return (
     <>
-      <div className="relative mx-auto flex w-full max-w-2xl flex-col gap-3 px-6 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))] touch:gap-2 touch:px-5">
+      <div
+        ref={scrollToTop}
+        className="relative mx-auto flex w-full max-w-2xl flex-col gap-3 px-6 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))] touch:gap-2 touch:px-5"
+      >
         {dragging && (
           <div
             aria-hidden
@@ -190,9 +212,10 @@ const TaskDetailContent = ({
                 bleed="end"
                 aria-label={isTopLevel ? "Delete task" : "Delete subtask"}
                 title={isTopLevel ? "Delete task" : "Delete subtask"}
+                // Not the list's delete: its view transition would freeze the sheet as it slides away
                 onClick={() => {
-                  handleDelete(task);
                   onClose();
+                  pushUndoToast(quoted(task.title, " deleted"), deleteTask(task.id));
                 }}
                 className="ml-auto"
               >

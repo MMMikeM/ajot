@@ -272,6 +272,14 @@ export function TaskView({ onSelectTask }: { onSelectTask: (taskId: string) => v
     handOffRowFocus(activeListRef.current, task.id);
     actions.handleDelete(task);
   };
+  const toggleDone = (task: Task) => {
+    handOffRowFocus(doneListRef.current, task.id);
+    actions.handleToggle(task);
+  };
+  const deleteDone = (task: Task) => {
+    handOffRowFocus(doneListRef.current, task.id);
+    actions.handleDelete(task);
+  };
 
   const categories = rawCategories
     ? [...rawCategories].sort((a, b) => compareSortOrder(a.sortOrder, b.sortOrder))
@@ -379,8 +387,8 @@ export function TaskView({ onSelectTask }: { onSelectTask: (taskId: string) => v
                       messageCount={threads.get(task.id)?.count}
                       unreadCount={threads.get(task.id)?.unread}
                       onOpen={onSelectTask}
-                      onToggle={actions.handleToggle}
-                      onDelete={actions.handleDelete}
+                      onToggle={toggleDone}
+                      onDelete={deleteDone}
                       onSetDueDate={actions.handleSetDueDate}
                       onAddSubtask={actions.handleAddSubtask}
                       isInSharedCategory={
