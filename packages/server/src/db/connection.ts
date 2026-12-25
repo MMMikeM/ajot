@@ -51,33 +51,36 @@ const retryOnce = async <T>(call: () => Promise<T>, retryable: Retryable): Promi
   }
 };
 
-// Private on Connection: the session its statements run on, and the lock that queues them
-type Internals = {
-  session: Parameters<typeof Statement.fromSession>[0];
-  execLock: Parameters<typeof Statement.fromSession>[3];
-};
+// Private on Connection and Transaction: the session their statements run on, and the lock that
+// queues them
+type Session = Parameters<typeof Statement.fromSession>[0];
+type Lock = Parameters<typeof Statement.fromSession>[3];
+
+type TransactionRun = Parameters<Connection["transactionAsync"]>[0];
 
 /**
- * Connection.prepare asks the server to describe the statement, a round trip of its own before the
- * one that runs it, for the column metadata behind columns() and reader. Drizzle reads neither:
- * rows are named from the columns that come back with them. This is the statement prepare builds,
- * on the same session and lock, so a transaction's statements stay in it.
+ * The driver's own prepare asks the server to describe the statement, a round trip of its own
+ * before the one that runs it, for the column metadata behind columns() and reader. Drizzle reads
+ * neither: rows are named from the columns that come back with them. This is the statement prepare
+ * builds, on the same session and lock, so a transaction's statements stay in it.
  */
 export class OneTripConnection extends Connection {
   override async prepare(sql: string) {
-    const { session, execLock } = this as unknown as Internals;
+    const { session, execLock } = this as unknown as { session: Session; execLock: Lock };
     return Statement.fromSession(session, sql, [], execLock);
   }
-}
 
-/**
- * Drizzle only ever sends a plain (deferred) BEGIN. A deferred transaction that reads and then
- * writes can't wait for another writer's lock: SQLite fails it with SQLITE_BUSY at once. IMMEDIATE
- * takes the lock at BEGIN, where it waits its turn instead.
- */
-export class ImmediateConnection extends OneTripConnection {
-  override transaction(fn: Parameters<Connection["transaction"]>[0]) {
-    return super.transaction(fn).immediate;
+  /**
+   * Drizzle's plain BEGIN is deferred, and a deferred transaction that reads and then writes can't
+   * wait for another writer's lock: SQLite fails it with SQLITE_BUSY at once. IMMEDIATE takes the
+   * lock at BEGIN, where it waits its turn instead.
+   */
+  override transactionAsync(run: TransactionRun) {
+    return super.transactionAsync((tx, ...args) => {
+      const { session, gate } = tx as unknown as { session: Session; gate: Lock };
+      tx.prepare = async (sql) => Statement.fromSession(session, sql, [], gate);
+      return run(tx, ...args);
+    }).immediate;
   }
 }
 
@@ -85,7 +88,8 @@ export class ImmediateConnection extends OneTripConnection {
  * A connection runs one statement at a time, so concurrent requests queued on it and a
  * Promise.all of reads would take the sum of their round trips. SELECTs take turns on the readers
  * instead; everything else stays here, so writes still run one at a time, in order. Statements
- * are retried once, which a transaction's must never be, so it has no transactions.
+ * are retried once, except a transaction's: the driver runs those on a session of their own, and a
+ * retried one would land on a fresh session, outside the transaction.
  */
 export class PooledConnection extends OneTripConnection {
   readonly #readers: OneTripConnection[];
@@ -132,10 +136,6 @@ export class PooledConnection extends OneTripConnection {
 
   override run(sql: string, ...params: unknown[]) {
     return retryOnce(() => super.run(sql, ...params), retryableFor(sql));
-  }
-
-  override transaction(): never {
-    throw new Error("Use inTransaction: db's reads would run outside the transaction");
   }
 
   override async close() {

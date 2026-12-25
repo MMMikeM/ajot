@@ -6,7 +6,7 @@ argument-hint: "[task description]"
 
 # Drizzle ORM Skill
 
-This project uses **Drizzle ORM v1.0.0-rc.4** with **Turso (libSQL)**. All Drizzle code MUST follow the v1 API — not the legacy v0 API.
+This project uses **Drizzle ORM v1.0.0-rc.6** with **Turso (libSQL)**. All Drizzle code MUST follow the v1 API — not the legacy v0 API.
 
 Your task: $ARGUMENTS
 
@@ -18,7 +18,7 @@ Before starting, read the reference docs in this skill directory:
 
 - **Driver**: `@tursodatabase/serverless` (HTTP client for Turso). `@libsql/client` is not a dependency; don't reintroduce it.
 - **ORM import**: `drizzle-orm/tursodatabase-serverless`
-- **Client**: `packages/server/src/db/client.ts` exports `db` (SELECTs on three reader connections, everything else on one, retried as `db/connection.ts` says) and `inTransaction()`. Use `inTransaction(async (tx) => …)`, never `db.transaction`, which throws: a connection is one Turso session, so a transaction on a shared one would take in statements from concurrent requests, and its reads would run on the readers, outside it.
+- **Client**: `packages/server/src/db/client.ts` exports `db` (SELECTs on three reader connections, everything else on one, retried as `db/connection.ts` says) and `inTransaction()`. Use `inTransaction(async (tx) => …)`, not `db.transaction`: the tests replace it, as their SQLite can't wait for an async transaction. The driver runs each transaction on a session of its own, and `db/connection.ts` makes every one `IMMEDIATE`. Inside it use `tx`: a `db` call there runs outside the transaction.
 - **Schema column imports**: `drizzle-orm/sqlite-core`
 - **Config dialect**: `turso`
 - **Env vars**: `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`

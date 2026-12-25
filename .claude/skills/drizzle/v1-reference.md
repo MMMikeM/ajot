@@ -1,4 +1,4 @@
-# Drizzle ORM v1 Reference (rc.4)
+# Drizzle ORM v1 Reference (rc.6)
 
 ## Installation
 
@@ -23,7 +23,7 @@ const client = connect({
 const db = drizzle({ client });
 ```
 
-A connection is one Turso session: run transactions on their own connection (this project's `inTransaction()` in `db/client.ts`).
+A connection is one Turso session, and `db.transaction` runs on a session of its own. This project calls it through `inTransaction()` in `db/client.ts`.
 
 ### With relations
 
@@ -291,7 +291,12 @@ const users = await db.query.users.findMany({
     posts: { title: { like: "%drizzle%" } },
   },
 });
+
+// Has any (true) or none (false). `posts: {}` is no filter at all.
+const users = await db.query.users.findMany({ where: { posts: true } });
 ```
+
+`undefined` as a filter's value throws, and so does an empty `OR: []`. Leave an optional filter out with a spread (`...(kind && { kind })`), and return early when there's nothing to match.
 
 **OrderBy — object syntax:**
 
@@ -369,6 +374,10 @@ const rows = await db
   .innerJoin(tags, eq(tasks.id, tags.taskId))
   .where(inArray(tags.name, ["urgent", "bug"]));
 ```
+
+### Integers from `sql`
+
+An integer that a `sql` field returns in a select, or in a query's top-level `extras`, is a `bigint` whatever its type says. Add `.mapWith(Number)`. Columns, `$count` and raw `db.all` give a `number`.
 
 ### Multiple counts in one round-trip
 
