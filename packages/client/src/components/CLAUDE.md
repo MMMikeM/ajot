@@ -1,8 +1,8 @@
 # Components
 
-- **`ui/`** — shadcn primitives (button, input, checkbox, drawer, etc.)
+- **`ui/`** — primitives and small compositions (button, field, checkbox, drawer, etc.): see `ui/CLAUDE.md` before adding or updating one
 - **Top-level** — app components (TaskList, TaskItem, TaskDetail, AddTaskInput, SyncSettings)
-- **`TaskDetail`** uses `vaul` drawer (not shadcn drawer)
+- **`TaskDetail`** opens in `task/task-sheet.tsx`, a `Drawer` from `ui/drawer.tsx` (Base UI)
 
 ## Styling
 

@@ -110,7 +110,12 @@ export function CategoryCollabSheet({
                   <InitialsAvatar name={member.user.name} userId={member.userId} size="md" />
                   <TextStack title={member.user.name} subtitle={`@${member.user.username}`} />
                   <RevealGroup>
-                    <RevealButton onClick={() => removeWithUndo(member)}>Remove</RevealButton>
+                    <RevealButton
+                      aria-label={`Remove ${member.user.name}`}
+                      onClick={() => removeWithUndo(member)}
+                    >
+                      Remove
+                    </RevealButton>
                   </RevealGroup>
                 </ListRow>
               ))}

@@ -7,6 +7,7 @@ const initialsAvatarVariants = tv({
     size: {
       sm: "size-5.5 text-[11px] tracking-tight",
       md: "size-7 text-xs",
+      lg: "size-8 text-sm",
     },
     // Hollow, so an assignee doesn't read as the owner
     hollow: {
@@ -64,5 +65,3 @@ export const InitialsAvatar = ({
     )}
   </span>
 );
-
-export { initialsAvatarVariants };

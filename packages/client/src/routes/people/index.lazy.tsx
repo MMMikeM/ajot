@@ -82,8 +82,7 @@ export function PeoplePage() {
               <InitialsAvatar
                 name={contact.contactUser.name}
                 userId={contact.contactUserId}
-                size="md"
-                className="size-8 text-sm"
+                size="lg"
               />
               <TextStack
                 title={contact.contactUser.name}
@@ -91,7 +90,12 @@ export function PeoplePage() {
               />
             </Link>
             <RevealGroup>
-              <RevealButton onClick={() => remove(contact)}>Remove</RevealButton>
+              <RevealButton
+                aria-label={`Remove ${contact.contactUser.name}`}
+                onClick={() => remove(contact)}
+              >
+                Remove
+              </RevealButton>
             </RevealGroup>
           </ListRow>
         ))}

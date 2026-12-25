@@ -3,6 +3,7 @@ import { Check, LogOut, Pencil, Trash2, UserPlus } from "lucide-react";
 import { tv } from "tailwind-variants";
 import { MenuItem } from "~/components/ui/menu-item";
 import { PopoverClose } from "~/components/ui/popover";
+import { Separator } from "~/components/ui/separator";
 import { CATEGORY_COLORS } from "~/lib/constants";
 import type { Category } from "~/lib/types";
 
@@ -89,7 +90,7 @@ export function CategoryOptionsContent({
           })}
         </div>
       </fieldset>
-      <div className="my-1 h-px bg-border" />
+      <Separator className="my-1" />
       {/* Close explicitly: unlike Rename, sharing leaves the row mounted, and so does
           deleting a category that still has tasks, which asks first. The menu would
           otherwise stay open behind the share sheet or the prompt */}

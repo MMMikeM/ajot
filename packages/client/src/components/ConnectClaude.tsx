@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy } from "lucide-react";
 import { MCP_TOKEN_DAYS } from "@newtab-todo/shared/constants";
@@ -17,10 +17,10 @@ import { Button } from "~/components/ui/button";
 import { CheckRow } from "~/components/CheckRow";
 import { Input } from "~/components/ui/field";
 import { ListRow } from "~/components/ui/list-row";
+import { RadioPill, RadioPills } from "~/components/ui/radio-pills";
 import { RevealButton, RevealGroup } from "~/components/ui/reveal-button";
 import { SectionLabel } from "~/components/ui/section-label";
 import { TextStack } from "~/components/ui/text-stack";
-import { TogglePill } from "~/components/ui/toggle-pill";
 
 const TOKENS_KEY = ["mcp-tokens"] as const;
 
@@ -45,24 +45,39 @@ export function ConnectClaude() {
   const tokens = useQuery({ queryKey: TOKENS_KEY, queryFn: fetchMcpTokens });
   const [making, setMaking] = useState(false);
   const [made, setMade] = useState<{ name: string; token: string } | null>(null);
+  // Kept after closing, so its name doesn't blank out as the dialog fades
   const [revoking, setRevoking] = useState<Token | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const [revokeError, setRevokeError] = useState<string | null>(null);
+  const revoked = useRef(false);
+  const headingRef = useRef<HTMLParagraphElement>(null);
+  const makeRef = useRef<HTMLButtonElement>(null);
+
+  const askToRevoke = (token: Token) => {
+    revoked.current = false;
+    setRevoking(token);
+    setRevokeError(null);
+    setConfirming(true);
+  };
 
   const revoke = async (token: Token) => {
+    setRevokeError(null);
     try {
       await revokeMcpToken(token.id);
     } catch (err) {
       setRevokeError(err instanceof Error ? err.message : "Couldn't revoke it. Try again.");
       return;
     }
-    setRevoking(null);
-    setRevokeError(null);
+    revoked.current = true;
+    setConfirming(false);
     await queryClient.invalidateQueries({ queryKey: TOKENS_KEY });
   };
 
   return (
     <section className="flex flex-col gap-2">
-      <SectionLabel>Connect Claude</SectionLabel>
+      <SectionLabel ref={headingRef} tabIndex={-1} className="outline-none">
+        Connect Claude
+      </SectionLabel>
       <p className="text-sm text-pretty text-hint">
         Claude Code can read your lists and add to them. Make a token for each computer it runs on.
       </p>
@@ -75,7 +90,9 @@ export function ConnectClaude() {
           <ListRow key={token.id}>
             <TextStack title={token.name} subtitle={describe(token)} />
             <RevealGroup>
-              <RevealButton onClick={() => setRevoking(token)}>Revoke</RevealButton>
+              <RevealButton aria-label={`Revoke ${token.name}`} onClick={() => askToRevoke(token)}>
+                Revoke
+              </RevealButton>
             </RevealGroup>
           </ListRow>
         ))}
@@ -93,6 +110,7 @@ export function ConnectClaude() {
       ) : (
         !made && (
           <Button
+            ref={makeRef}
             variant="subtle"
             size="xs"
             bleed="start"
@@ -104,15 +122,11 @@ export function ConnectClaude() {
         )
       )}
 
-      <AlertDialog
-        open={!!revoking}
-        onOpenChange={(open) => {
-          if (open) return;
-          setRevoking(null);
-          setRevokeError(null);
-        }}
-      >
-        <AlertDialogContent>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent
+          // Once it's revoked, the button that opened this leaves with the token's row
+          finalFocus={() => (revoked.current ? (makeRef.current ?? headingRef.current) : true)}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               Revoke <span dir="auto">“{revoking?.name}”</span>?
@@ -122,7 +136,11 @@ export function ConnectClaude() {
               new token to connect it again.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {revokeError && <p className="text-sm text-destructive">{revokeError}</p>}
+          {revokeError && (
+            <p role="alert" className="text-sm text-destructive">
+              {revokeError}
+            </p>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <Button
@@ -151,6 +169,7 @@ const MakeToken = ({
   const [days, setDays] = useState<Days>(365);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const lastsId = useId();
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -185,22 +204,28 @@ const MakeToken = ({
           onCheckedChange={setReadOnly}
         />
       </div>
-      <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 text-xs text-hint">Lasts</legend>
-        <div className="flex gap-1">
+      <div className="flex flex-col gap-1.5">
+        <p id={lastsId} className="text-xs text-hint">
+          Lasts
+        </p>
+        <RadioPills
+          aria-labelledby={lastsId}
+          value={days}
+          onValueChange={setDays}
+          className="gap-1"
+        >
           {MCP_TOKEN_DAYS.map((d) => (
-            <TogglePill
-              key={d}
-              selected={days === d}
-              aria-pressed={days === d}
-              onClick={() => setDays(d)}
-            >
+            <RadioPill key={d} value={d}>
               {DAYS_LABEL[d]}
-            </TogglePill>
+            </RadioPill>
           ))}
-        </div>
-      </fieldset>
-      {error && <p className="text-sm text-destructive">{error}</p>}
+        </RadioPills>
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={sending || !name.trim()}>
           Make token

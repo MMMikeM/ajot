@@ -17,7 +17,7 @@ const FieldLabel = ({ className, ...props }: FieldPrimitive.Label.Props) => (
   <FieldPrimitive.Label
     data-slot="field-label"
     className={cn(
-      "text-sm leading-none font-medium group-data-[disabled]/field:cursor-not-allowed group-data-[disabled]/field:opacity-70",
+      "text-sm leading-none font-medium group-data-[disabled]/field:cursor-not-allowed group-data-[disabled]/field:text-hint",
       className,
     )}
     {...props}

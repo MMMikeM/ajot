@@ -4,6 +4,7 @@ import { useForm } from "@tanstack/react-form";
 import { z } from "zod/mini";
 import { signIn } from "~/lib/auth/session";
 import { authenticate } from "~/lib/actions";
+import { Alert } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { FormField } from "~/components/ui/field";
 import { Input } from "~/components/ui/field";
@@ -234,14 +235,7 @@ const AuthView = () => {
               </FormField>
             )}
           </form.Field>
-          {serverError && (
-            <div
-              role="alert"
-              className="rounded-md border border-destructive bg-destructive-subtle px-3 py-2 text-sm text-destructive"
-            >
-              {serverError}
-            </div>
-          )}
+          {serverError && <Alert>{serverError}</Alert>}
           <div className="mt-1 flex flex-col gap-2">
             {/* Not the solid primary fill: its text falls under 4.5:1 */}
             <Button type="submit" className="w-full" disabled={form.state.isSubmitting}>
@@ -259,7 +253,6 @@ const AuthView = () => {
                   type="button"
                   variant="subtle"
                   size="xs"
-                  className="touch:text-sm"
                   onClick={() => {
                     setMode(mode === "login" ? "signup" : "login");
                     // keepDefaultValues: as new defaults these would differ from the next
@@ -278,7 +271,6 @@ const AuthView = () => {
                 type="button"
                 variant="subtle"
                 size="xs"
-                className="touch:text-sm"
                 onClick={() => router.navigate({ to: "/" })}
               >
                 Skip

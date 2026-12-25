@@ -28,16 +28,19 @@ const buttonVariants = tv({
       default:
         "h-9 gap-1.5 px-3 has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5 touch:h-11",
       // 36px on touch, with a 44px target around it
-      xs: "relative h-6 gap-1 px-2.5 text-xs has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 touch:h-9 touch:px-3 touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-1.25 [&_svg:not([class*='size-'])]:size-3",
+      xs: "relative h-6 gap-1 px-2.5 text-xs has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 touch:h-9 touch:px-3 touch:text-sm touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-1.25 [&_svg:not([class*='size-'])]:size-3",
       sm: "h-8 gap-1 px-3 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 touch:h-11 touch:px-3.5",
+      lg: "h-11 gap-2 px-5",
     },
     icon: {
       true: "px-0",
     },
-    // Pulls a button out by its padding, so its label or glyph lines up with the column edge
+    // Pulls a button out by its padding and border, so its label or glyph lines up with the
+    // column edge
     bleed: {
       start: "",
       end: "",
+      "desk-end": "",
     },
   },
   compoundVariants: [
@@ -64,10 +67,12 @@ const buttonVariants = tv({
         "size-6 touch:size-9 touch:px-0 touch:after:-inset-1.25 [&_svg:not([class*='size-'])]:size-3",
     },
     { icon: true, size: "sm", class: "size-8 touch:size-11 touch:px-0" },
-    { bleed: "start", size: "xs", icon: false, class: "-ml-2.5 touch:-ml-3" },
-    { bleed: "end", size: "xs", icon: false, class: "-mr-2.5 touch:-mr-3" },
-    { bleed: "start", size: "sm", icon: false, class: "-ml-3 touch:-ml-3.5" },
-    { bleed: "end", size: "sm", icon: false, class: "-mr-3 touch:-mr-3.5" },
+    { icon: true, size: "lg", class: "size-11" },
+    { bleed: "start", size: "xs", icon: false, class: "-ml-2.75 touch:-ml-3.25" },
+    { bleed: "end", size: "xs", icon: false, class: "-mr-2.75 touch:-mr-3.25" },
+    { bleed: "desk-end", size: "xs", icon: false, class: "desk:-mr-2.75" },
+    { bleed: "start", size: "sm", icon: false, class: "-ml-3.25 touch:-ml-3.75" },
+    { bleed: "end", size: "sm", icon: false, class: "-mr-3.25 touch:-mr-3.75" },
     // An icon button lines up its glyph instead: half the box around a 12px (xs) or 16px glyph
     { bleed: "start", size: "xs", icon: true, class: "-ml-1.5 touch:-ml-3" },
     { bleed: "end", size: "xs", icon: true, class: "-mr-1.5 touch:-mr-3" },

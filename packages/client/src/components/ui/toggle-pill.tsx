@@ -5,7 +5,7 @@ import type { StyledProps } from "~/lib/utils";
 
 const togglePillVariants = tv({
   extend: buttonVariants,
-  base: "rounded-full touch:text-sm",
+  base: "rounded-full",
   variants: {
     size: {
       xs: "touch:px-3.5",
@@ -33,5 +33,3 @@ export const TogglePill = ({ selected, className, variant, size, ...props }: Tog
     {...props}
   />
 );
-
-export { togglePillVariants };

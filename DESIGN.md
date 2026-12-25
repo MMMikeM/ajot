@@ -220,8 +220,8 @@ Flat at rest. Depth comes from tonal layering (background, then surface, surface
 
 - **Shape:** pill (`1.17rem`).
 - **Variants:** primary (the default: a `primary-subtle` pill with `primary` text, as the touch add button uses; light text on the solid `primary` fill measures about 3.2:1, under the Contrast Floor), outline, ghost (muted well on hover), subtle (hint text that brightens on hover) and link. A destructive intent recolours ghost and subtle buttons.
-- **Touch:** the sizes carry their own touch sizing: `xs` is 36px with a 44px target around it, `sm` and `default` are 44px. Call sites don't add `touch:h-*`.
-- **Bleed:** `bleed="start"` or `"end"` pulls a text button out by its padding, so its label lines up with the column edge at both pointer sizes.
+- **Touch:** the sizes carry their own touch sizing: `xs` is 36px with a 44px target around it and its text steps up to Body Small, `sm` and `default` are 44px, and `lg` is 44px on both. Call sites don't add `touch:h-*` or `touch:text-*`.
+- **Bleed:** `bleed="start"` or `"end"` pulls a button out by its padding and border, so its label or glyph lines up with the column edge at both pointer sizes. `"desk-end"` does so only on desktop, for the header's sync status.
 
 ### Toggle Pills
 

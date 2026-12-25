@@ -25,5 +25,3 @@ export const ColorDot = ({ size, color, className, style, ...props }: ColorDotPr
     {...props}
   />
 );
-
-export { colorDotVariants };

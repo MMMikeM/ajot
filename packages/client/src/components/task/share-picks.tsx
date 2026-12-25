@@ -1,9 +1,8 @@
 import { X } from "lucide-react";
 import { InitialsAvatar } from "~/components/ui/initials-avatar";
+import { firstName } from "~/lib/people";
 import { cn } from "~/lib/utils";
 import type { Taggable } from "~/lib/types";
-
-const firstName = (name: string) => name.trim().split(/\s+/)[0];
 
 /** Someone a task will be shared with as it's added, with an X to leave them out. */
 export const PersonChip = ({

@@ -33,7 +33,9 @@ test("a long list name stays readable", async ({ page }, testInfo) => {
   await openList(page);
 
   if (testInfo.project.name === "desktop") {
-    const pill = page.getByTestId("category-sidebar").getByRole("button", { name: LONG_NAME });
+    const pill = page
+      .getByTestId("category-sidebar")
+      .getByRole("button", { name: new RegExp(`^${LONG_NAME}`) });
     await expect(pill).toBeVisible();
     await expect(pill.getByTitle(LONG_NAME)).toBeVisible();
     return;

@@ -6,7 +6,7 @@ import { cn, type StyledProps } from "~/lib/utils";
 
 const revealButtonVariants = tv({
   extend: buttonVariants,
-  base: "opacity-0 transition-[color,opacity] group-hover/row:opacity-100 focus-visible:opacity-100 touch:text-sm touch:opacity-100",
+  base: "opacity-0 transition-[color,opacity] group-hover/row:opacity-100 focus-visible:opacity-100 touch:opacity-100",
   defaultVariants: {
     variant: "subtle",
     size: "xs",
@@ -49,5 +49,3 @@ export const RevealGroup = ({ className, ...props }: ComponentProps<"div">) => (
     {...props}
   />
 );
-
-export { revealButtonVariants };

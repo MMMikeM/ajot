@@ -23,4 +23,4 @@ const Link = ({ className, variant, size, ...props }: LinkProps) => (
   <RouterLink className={linkVariants({ variant, size, class: className })} {...props} />
 );
 
-export { Link, linkVariants };
+export { Link };

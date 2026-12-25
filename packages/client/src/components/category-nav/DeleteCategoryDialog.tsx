@@ -10,6 +10,7 @@ import {
 import { Button } from "~/components/ui/button";
 import type { CategoryTaskAction } from "~/lib/constants";
 import type { Category, Task } from "~/lib/types";
+import { countOf } from "~/lib/utils";
 
 export interface PendingCategoryDelete {
   category: Category;
@@ -24,8 +25,6 @@ interface DeleteCategoryDialogProps {
   onConfirm: (tasks: CategoryTaskAction) => void;
   currentUserId: string;
 }
-
-const countOf = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 export function DeleteCategoryDialog({
   request,

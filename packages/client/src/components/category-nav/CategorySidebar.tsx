@@ -91,9 +91,12 @@ function DroppablePill({
   return <>{children(ref, isDropTarget)}</>;
 }
 
+// By slot, not role: a toast is a role="dialog" too
+const OPEN_DIALOG = '[data-slot="drawer-content"], [data-slot="alert-dialog-content"]';
+
 /**
  * `/` opens search, unless something is being typed: the capture input is focused on every new tab,
- * so it only counts once it holds text. Not over an open sheet, which has fields of its own.
+ * so it only counts once it holds text. Not over an open sheet or dialog, which would be lost.
  */
 const useSearchShortcut = () => {
   const navigate = useNavigate();
@@ -103,7 +106,7 @@ const useSearchShortcut = () => {
       const target = e.target instanceof HTMLElement ? e.target : null;
       const field = target?.closest<HTMLInputElement>("input, textarea, [contenteditable='true']");
       if (field && !(field.id === "add-task-input" && !field.value)) return;
-      if (document.querySelector('[data-slot="drawer-content"]')) return;
+      if (document.querySelector(OPEN_DIALOG)) return;
       e.preventDefault();
       void navigate({ to: "/search" });
     };
@@ -171,6 +174,7 @@ export function CategorySidebar({ reorderable = true }: { reorderable?: boolean 
           <Input
             ref={renameRef}
             type="text"
+            aria-label="List name"
             value={renameValue}
             onChange={(e) => setRenameValue(e.target.value)}
             maxLength={MAX_NAME}
@@ -223,7 +227,7 @@ export function CategorySidebar({ reorderable = true }: { reorderable?: boolean 
                       <button
                         data-slot="category-options"
                         className="pointer-events-none absolute top-1/2 right-3 flex size-5 -translate-y-1/2 items-center justify-center rounded-sm text-hint opacity-0 transition-opacity group-hover/pill:pointer-events-auto group-hover/pill:opacity-100 hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 data-[popup-open]:pointer-events-auto data-[popup-open]:text-foreground data-[popup-open]:opacity-100"
-                        aria-label="List options"
+                        aria-label={`List options for ${cat.name}`}
                       />
                     }
                   >
@@ -298,6 +302,7 @@ export function CategorySidebar({ reorderable = true }: { reorderable?: boolean 
           >
             <Input
               type="text"
+              aria-label="New list name"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               maxLength={MAX_NAME}

@@ -10,11 +10,11 @@ const Select = ({ ...props }: ComponentProps<typeof SelectPrimitive.Root>) => (
   <SelectPrimitive.Root data-slot="select" {...props} />
 );
 
-// pill signals a dropdown; underline matches the app's underline inputs
+// pill signals a dropdown; quiet is text and a chevron, in a line of its own
 
 const selectTriggerVariants = tv({
   base: [
-    "inline-flex items-center gap-1.5",
+    "group/select-trigger inline-flex items-center gap-1.5",
     "bg-transparent text-sm",
     "transition-colors outline-none",
     "disabled:pointer-events-none disabled:opacity-50",
@@ -30,11 +30,10 @@ const selectTriggerVariants = tv({
         "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
         "aria-expanded:border-border aria-expanded:text-foreground",
       ],
-      underline: [
-        "rounded-none border-0 border-b border-ghost",
-        "px-0 py-2 text-foreground shadow-none",
-        "hover:border-hint",
-        "focus-visible:border-hint focus-visible:ring-0",
+      quiet: [
+        "h-9 min-w-0 gap-2 rounded-md font-medium text-muted-foreground touch:h-11",
+        "hover:text-foreground aria-expanded:text-foreground",
+        "focus-visible:ring-3 focus-visible:ring-ring/50",
       ],
     },
   },
@@ -54,7 +53,7 @@ const SelectTrigger = ({ className, variant, children, ...props }: SelectTrigger
   >
     {children}
     <ChevronDown
-      className="size-3 shrink-0 text-ghost transition-transform duration-150 group-aria-expanded:rotate-180"
+      className="size-3 shrink-0 text-ghost transition-transform duration-150 group-aria-expanded/select-trigger:rotate-180"
       aria-hidden="true"
     />
   </SelectPrimitive.Trigger>
@@ -65,7 +64,7 @@ const SelectValue = ({ ...props }: ComponentProps<typeof SelectPrimitive.Value>)
 );
 
 // No Portal wrapper: Base UI Drawer is modal=true by default, which marks
-// everything outside the drawer's DOM subtree as `inert`. A portalled popup
+// everything outside the drawer's DOM subtree `aria-hidden`. A portalled popup
 // would land outside the drawer and be blocked. Rendering inline keeps the
 // popup inside the drawer's accessible scope, and fixed positioning floats it
 // out of the sheet's scroll box: positioned absolutely, that box clipped it to
@@ -128,4 +127,4 @@ const SelectItem = ({
   </SelectPrimitive.Item>
 );
 
-export { Select, SelectContent, SelectItem, SelectTrigger, selectTriggerVariants, SelectValue };
+export { Select, SelectContent, SelectItem, SelectTrigger, SelectValue };

@@ -241,13 +241,6 @@
   html {
     @apply bg-background font-sans text-foreground antialiased;
   }
-
-  /* Base UI pins a checkbox's hidden input with position: fixed unless it has a name, and a fixed
-     element in a scrolling list is a compositor layer of its own: one per task row, which made
-     every animation frame slower. The 1px clipped input needs no more than what named ones get. */
-  [data-slot="checkbox"] + input[aria-hidden="true"] {
-    position: absolute !important;
-  }
 }
 
 @keyframes task-enter {

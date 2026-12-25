@@ -11,6 +11,7 @@ import { useDeviceOnline } from "~/lib/hooks/use-device-online";
 import { Button } from "~/components/ui/button";
 import { MenuItem } from "~/components/ui/menu-item";
 import { Popover, PopoverTrigger, PopoverContent } from "~/components/ui/popover";
+import { Separator } from "~/components/ui/separator";
 import { cn } from "~/lib/utils";
 
 const SYNC_LABELS = {
@@ -79,7 +80,7 @@ export const SyncSettings = () => {
       <Button
         variant="ghost"
         size="xs"
-        className="touch:text-sm desk:-mr-2.5"
+        bleed="desk-end"
         onClick={() => router.navigate({ to: "/auth" })}
       >
         Sign in
@@ -103,7 +104,8 @@ export const SyncSettings = () => {
           <Button
             variant="ghost"
             size="xs"
-            className="gap-1.5 text-hint hover:text-muted-foreground desk:-mr-2.5"
+            bleed="desk-end"
+            className="gap-1.5 text-hint hover:text-muted-foreground"
             aria-label={`Sync settings: ${syncLabel}${isOffline ? ", changes saved on this device" : ""}`}
           />
         }
@@ -144,7 +146,7 @@ export const SyncSettings = () => {
                 : "You're offline. Your changes are saved on this device and will sync once you're back online."}
             </p>
           )}
-          <div className="mb-1 h-px bg-border" />
+          <Separator className="mb-1" />
           <MenuItem
             onClick={() => {
               void router.navigate({ to: "/people" });

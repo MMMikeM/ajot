@@ -33,6 +33,8 @@ export const ownerNameOf = (task: Task, people: People) => people.get(task.userI
 
 export type Person = { id: string; name: string };
 
+export const firstName = (name: string) => name.trim().split(/\s+/)[0];
+
 /** Everyone the task reaches besides its owner, through its shares or its list. */
 export const peopleOnTask = (
   task: Task,

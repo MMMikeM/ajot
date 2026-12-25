@@ -4,6 +4,7 @@ import { createLazyFileRoute, useRouter } from "@tanstack/react-router";
 import { acceptInvite } from "~/lib/actions";
 import { useAuthToken } from "~/lib/auth/token";
 import { useInviterName } from "~/lib/hooks/use-inviter-name";
+import { Alert } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 
 export const Route = createLazyFileRoute("/invite/$token")({
@@ -73,7 +74,7 @@ export function InviteAcceptPage() {
             <Button
               variant="subtle"
               size="xs"
-              className="self-center touch:text-sm"
+              className="self-center"
               onClick={() => router.navigate({ to: "/people" })}
             >
               See People
@@ -81,21 +82,14 @@ export function InviteAcceptPage() {
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            {errorMsg && (
-              <div
-                role="alert"
-                className="mb-1 rounded-md border border-destructive bg-destructive-subtle px-3 py-2 text-sm text-destructive"
-              >
-                {errorMsg}
-              </div>
-            )}
+            {errorMsg && <Alert className="mb-1">{errorMsg}</Alert>}
             <Button className="w-full" onClick={accept} disabled={isPending}>
               {isPending ? "Accepting…" : "Accept invite"}
             </Button>
             <Button
               variant="subtle"
               size="xs"
-              className="self-center touch:text-sm"
+              className="self-center"
               onClick={() => router.navigate({ to: "/" })}
             >
               Not now

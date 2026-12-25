@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { BellRing, Download, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BellRing, Download } from "lucide-react";
 import { useAuthToken } from "~/lib/auth/token";
 import { getBuildTarget } from "~/lib/build-target";
 import { useInstallPrompt } from "~/lib/hooks/use-install-prompt";
 import { isPushSubscribed, pushBlocker, registerPushSubscription } from "~/lib/sync/push";
 import { useTasks } from "~/lib/db/hooks";
+import { HintRow } from "~/components/HintRow";
 import { Button } from "~/components/ui/button";
 
 const DISMISSED_KEY = "newtab-todo-setup-hint-dismissed";
@@ -128,32 +129,3 @@ export function SetupHint() {
 
   return null;
 }
-
-const HintRow = ({
-  icon,
-  action,
-  onDismiss,
-  children,
-}: {
-  icon: ReactNode;
-  action: ReactNode;
-  onDismiss: () => void;
-  children: ReactNode;
-}) => (
-  <div className="mt-1.5 flex items-center gap-2 border-b border-border pb-2 text-xs text-hint [&>svg]:size-3.5 [&>svg]:shrink-0">
-    {icon}
-    <p className="min-w-0 flex-1 text-pretty">{children}</p>
-    {action}
-    <Button
-      variant="subtle"
-      size="xs"
-      icon
-      onClick={onDismiss}
-      bleed="end"
-      className="shrink-0"
-      aria-label="Dismiss"
-    >
-      <X />
-    </Button>
-  </div>
-);

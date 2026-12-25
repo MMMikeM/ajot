@@ -22,7 +22,7 @@ import { ColorDot } from "~/components/ui/color-dot";
 import { cn, listNames } from "~/lib/utils";
 import { InitialsAvatar } from "~/components/ui/initials-avatar";
 import { RevealButton, RevealGroup } from "~/components/ui/reveal-button";
-import { TogglePill } from "~/components/ui/toggle-pill";
+import { RadioPill, RadioPills } from "~/components/ui/radio-pills";
 import {
   AddRow,
   DetailRow,
@@ -35,11 +35,6 @@ import { InviteButton } from "~/components/InviteButton";
 import { INBOX_COLOR } from "~/lib/constants";
 
 const INBOX_VALUE = "__inbox__";
-
-const rowTrigger = cn(
-  "h-9 w-full min-w-0 justify-between border-0 py-0 hover:text-foreground touch:h-11",
-  rowText,
-);
 
 // The sheet's header line: where the task sits, quieter than anything in it
 const crumb = "flex h-9 min-w-0 items-center gap-2 text-sm text-muted-foreground touch:h-11";
@@ -90,14 +85,7 @@ export const ListChip = ({ filing }: { filing: Filing }) => {
       }}
       items={items}
     >
-      <SelectTrigger
-        variant="underline"
-        aria-label="List"
-        className={cn(
-          crumb,
-          "rounded-md border-0 py-0 font-medium text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:text-foreground",
-        )}
-      >
+      <SelectTrigger variant="quiet" aria-label="List">
         {dot}
         <SelectValue className="truncate" />
       </SelectTrigger>
@@ -202,7 +190,12 @@ export const SharingField = ({ task, sharing }: { task: Task; sharing: Sharing }
             </span>
             {isOwner && (
               <RevealGroup>
-                <RevealButton onClick={() => remove(share)}>Remove</RevealButton>
+                <RevealButton
+                  aria-label={`Remove ${share.sharedWithUser.name}`}
+                  onClick={() => remove(share)}
+                >
+                  Remove
+                </RevealButton>
               </RevealGroup>
             )}
           </ItemRow>
@@ -271,7 +264,11 @@ const AddShare = ({ task, sharing }: { task: Task; sharing: Sharing }) => {
         if (contact) share(contact);
       }}
     >
-      <SelectTrigger variant="underline" aria-label="Share with" className={rowTrigger}>
+      <SelectTrigger
+        variant="quiet"
+        aria-label="Share with"
+        className={cn("w-full justify-between font-normal text-foreground", rowText)}
+      >
         <SelectValue className="truncate" placeholder="Share with…" />
       </SelectTrigger>
       <SelectContent>
@@ -316,24 +313,24 @@ export const AssigneeField = ({ task, sharing }: { task: Task; sharing: Sharing 
 
   return (
     <DetailRow icon={<UserRound />}>
-      <div
-        className="flex flex-wrap gap-1.5 py-1.5 touch:gap-2 touch:py-1"
-        role="radiogroup"
+      <RadioPills
         aria-label="Assignee"
+        value={task.assigneeId}
+        onValueChange={(assigneeId) => updateTask(task.id, { assigneeId })}
+        className="flex-wrap gap-1.5 py-1.5 touch:gap-2 touch:py-1"
       >
         {[{ id: null, name: "Unassigned" }, ...candidates].map((c) => (
-          <TogglePill
+          <RadioPill
             key={c.id ?? "unassigned"}
-            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- styled pills in an ARIA radiogroup
-            role="radio"
-            aria-checked={task.assigneeId === c.id}
-            selected={task.assigneeId === c.id}
-            onClick={() => updateTask(task.id, { assigneeId: c.id })}
+            value={c.id}
+            // Arrows only move, and Space picks: the server tells everyone who is assigned it, so
+            // picking on the way would notify each person passed
+            onFocus={(event) => event.preventBaseUIHandler()}
           >
             <span dir="auto">{c.name}</span>
-          </TogglePill>
+          </RadioPill>
         ))}
-      </div>
+      </RadioPills>
     </DetailRow>
   );
 };

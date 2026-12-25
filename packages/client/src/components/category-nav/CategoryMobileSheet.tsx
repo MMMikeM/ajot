@@ -9,6 +9,7 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/field";
 import { MAX_NAME } from "@newtab-todo/shared/field-limits";
 import { ColorDot } from "~/components/ui/color-dot";
+import { Separator } from "~/components/ui/separator";
 import { setActiveCategoryId } from "~/lib/state/active-category";
 import { useCurrentUserId } from "~/lib/auth/current-user";
 import { useNavContext } from "~/lib/state/nav-context";
@@ -148,10 +149,10 @@ function CategoryMobileSheet() {
 
         <Button
           variant="subtle"
-          size="sm"
+          size="lg"
           icon
-          className="size-11 rounded-lg"
-          aria-label="List options"
+          className="rounded-lg"
+          aria-label={`List options for ${cat.name}`}
           aria-haspopup="dialog"
           onClick={() => {
             setOptionsOpened(cat);
@@ -203,7 +204,7 @@ function CategoryMobileSheet() {
             </SharedWithMeGroup>
           )}
 
-          <div className="mx-5 my-2 h-px bg-border" />
+          <Separator className="mx-5 my-2" />
 
           {adding ? (
             <form

@@ -17,6 +17,7 @@ import { Button } from "~/components/ui/button";
 import { MAX_TEXT } from "@newtab-todo/shared/field-limits";
 import { InitialsAvatar } from "~/components/ui/initials-avatar";
 import { formatWritten } from "~/lib/dates";
+import { firstName } from "~/lib/people";
 import { autoGrow } from "~/lib/auto-grow";
 import { AddRow } from "~/components/task/detail-row";
 import { SectionHeading, useInlineEdit } from "~/components/task/detail-items";
@@ -24,8 +25,6 @@ import { pushActionToast, pushUndoToast, quoted } from "~/lib/undo-toast";
 import { cn } from "~/lib/utils";
 import { useSheetSettled } from "~/components/ui/drawer";
 import { closeThreadShown } from "~/lib/sync/register-sw";
-
-const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
 const listed = (names: string[]) => {
   if (names.length <= 3) return names.join(", ").replace(/, ([^,]*)$/, " and $1");

@@ -5,8 +5,6 @@ import { useTextEdit } from "~/lib/hooks/use-text-edit";
 import { useNavContext } from "~/lib/state/nav-context";
 
 export const useCategoryNavState = (onRename: (id: string, name: string) => void) => {
-  const [adding, setAdding] = useState(false);
-  const [newName, setNewName] = useState("");
   const [renameId, setRenameId] = useState("");
   const [sharingCategoryId, setSharingCategoryId] = useState<string | null>(null);
   const renameRef = useRef<HTMLInputElement>(null);
@@ -39,10 +37,6 @@ export const useCategoryNavState = (onRename: (id: string, name: string) => void
   };
 
   return {
-    adding,
-    setAdding,
-    newName,
-    setNewName,
     renamingId,
     renameValue: rename.text,
     setRenameValue: rename.setText,

@@ -13,7 +13,7 @@ import { Button } from "~/components/ui/button";
 import { Checkbox, checkboxDoneClass } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/field";
 import { MAX_TITLE } from "@newtab-todo/shared/field-limits";
-import { cn, listNames } from "~/lib/utils";
+import { cn, countOf, listNames } from "~/lib/utils";
 import { Calendar, MessageCircle, Plus, Trash2, Users } from "lucide-react";
 import { InitialsAvatar } from "~/components/ui/initials-avatar";
 import { useSwipeReveal } from "~/lib/hooks/use-swipe-reveal";
@@ -22,7 +22,7 @@ import { useOptimisticUserId } from "~/lib/auth/current-user";
 import { tasksCollection } from "~/lib/db/collections";
 import { canDeleteTask, canEditTask } from "@newtab-todo/shared/task-access";
 import { holders, type CategoriesById } from "~/lib/task-holders";
-import { ownerNameOf, samePeople, type People } from "~/lib/people";
+import { firstName, ownerNameOf, samePeople, type People } from "~/lib/people";
 import { isReadyToTick } from "~/lib/ready-to-tick";
 import { rowDragSensors } from "./row-drag";
 import { formatDueDate } from "~/lib/dates";
@@ -75,11 +75,10 @@ function ShareChip({
   );
 }
 
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
-
 // Bright until you've read it all, as the people on it are waiting on you
 function ThreadCount({ count, unread }: { count: number; unread: number }) {
-  const label = unread ? `${plural(count, "message")}, ${unread} unread` : plural(count, "message");
+  const messages = countOf(count, "message");
+  const label = unread ? `${messages}, ${unread} unread` : messages;
   return (
     <span
       title={label}
@@ -101,7 +100,7 @@ function SentBy({ name }: { name: string }) {
   return (
     <span title={label} className="text-xs whitespace-nowrap text-hint">
       <span aria-hidden="true">
-        From <bdi>{name.trim().split(/\s+/)[0]}</bdi>
+        From <bdi>{firstName(name)}</bdi>
       </span>
       <span className="sr-only">{label}</span>
     </span>

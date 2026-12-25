@@ -180,9 +180,10 @@ function SearchPage() {
         {searched && found && canAdd && (
           <Button
             variant="outline"
+            size="lg"
             onClick={add}
             aria-label={addLabel}
-            className="mt-5 h-11 justify-start gap-2.5 self-start px-4 font-normal text-muted-foreground"
+            className="mt-5 justify-start gap-2.5 self-start px-4 font-normal text-muted-foreground"
           >
             <Plus />
             {addText}
@@ -196,7 +197,7 @@ function SearchPage() {
               No task, subtask or note on this device mentions “<span dir="auto">{q}</span>”.
             </p>
             {canAdd && (
-              <Button onClick={add} aria-label={addLabel} className="mt-6 h-11 gap-2 px-5">
+              <Button size="lg" onClick={add} aria-label={addLabel} className="mt-6">
                 <Plus />
                 {addText}
               </Button>

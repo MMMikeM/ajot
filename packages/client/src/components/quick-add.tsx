@@ -110,11 +110,7 @@ const WherePicker = ({
     }}
     items={choices.map((c) => ({ value: c.value, label: c.label }))}
   >
-    <SelectTrigger
-      variant="underline"
-      aria-label="Where it goes"
-      className="h-9 min-w-0 gap-2 rounded-md border-0 py-0 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:text-foreground"
-    >
+    <SelectTrigger variant="quiet" aria-label="Where it goes">
       <ColorDot color={choice.dot} />
       <span dir="auto" className="truncate">
         {choice.label}

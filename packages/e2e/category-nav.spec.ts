@@ -158,7 +158,7 @@ test("mobile: selecting a category from the sheet closes it and updates trigger"
   await page.keyboard.press("Enter");
 
   // The sheet stays open after adding
-  await page.getByRole("button", { name: "Errands" }).tap();
+  await page.getByRole("button", { name: "Errands", exact: true }).tap();
 
   await expect(trigger).toContainText("Errands");
   await expect(page.getByRole("button", { name: "Add list" })).toBeHidden({ timeout: 3000 });

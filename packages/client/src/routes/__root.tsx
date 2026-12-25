@@ -40,7 +40,10 @@ export default function RootComponent() {
           right={
             <ClientOnly
               fallback={
-                <span className="text-muted-foreground opacity-40 touch:flex touch:h-9 touch:items-center">
+                <span
+                  aria-hidden="true"
+                  className="text-ghost touch:flex touch:h-9 touch:items-center"
+                >
                   &#x2699;
                 </span>
               }

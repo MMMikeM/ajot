@@ -14,15 +14,13 @@ import { formatLastWritten } from "~/lib/dates";
 import { useCategoriesById } from "~/lib/hooks/use-categories-by-id";
 import { useIsDesk } from "~/lib/hooks/use-is-desk";
 import { usePeople } from "~/lib/hooks/use-people";
-import { othersOnThread } from "~/lib/people";
+import { firstName, othersOnThread } from "~/lib/people";
 import type { Taggable, Task } from "~/lib/types";
 import { cn } from "~/lib/utils";
 
 export const Route = createLazyFileRoute("/people/$userId")({
   component: PersonPage,
 });
-
-const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
 type Conversation = { task: Task; thread: ThreadSummary };
 
