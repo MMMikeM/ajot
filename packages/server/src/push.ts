@@ -11,6 +11,7 @@ import * as metricRepo from "./db/metric.repo";
 import * as pushPreferenceRepo from "./db/push-preference.repo";
 import { fitted } from "./push-plan";
 import * as pushSubscriptionRepo from "./db/push-subscription.repo";
+import type { pushSubscriptions } from "./db/schema";
 
 const vapid: VapidConfig = {
   subject: process.env.VAPID_SUBJECT!,
@@ -18,7 +19,10 @@ const vapid: VapidConfig = {
   privateKey: process.env.VAPID_PRIVATE_KEY!,
 };
 
-type StoredSubscription = { endpoint: string; p256dh: string; auth: string; createdAt: string };
+type StoredSubscription = Pick<
+  typeof pushSubscriptions.$inferSelect,
+  "endpoint" | "p256dh" | "auth" | "createdAt"
+>;
 
 // Google's push service can answer 410 for a subscription made seconds ago, until it has
 // registered it, so one that new is tried again before it's deleted

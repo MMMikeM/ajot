@@ -1,8 +1,8 @@
-import { inArray } from "drizzle-orm";
-import { db, type Transaction } from "./client";
-import { listMembers, taskAccess } from "./schema";
+import { inArray, type RelationsFilter } from "drizzle-orm";
+import { db, type DbOrTransaction } from "./client";
+import { listMembers, taskAccess, type relations } from "./schema";
 
-type Reader = typeof db | Transaction;
+type TaskFilter = RelationsFilter<(typeof relations)["tasks"], typeof relations>;
 
 /**
  * A hidden task reaches no one, though `task_access` keeps its rows for the restore, and a
@@ -23,10 +23,10 @@ const grouped = (rows: { key: string; userId: string }[]) => {
   return byKey;
 };
 
-const tasksAndSubtasks = (ids: string[]) =>
+const tasksAndSubtasks = (ids: string[]): TaskFilter[] =>
   ids.length === 0 ? [] : [{ id: { in: ids } }, { parentId: { in: ids } }];
 
-const inLists = (ids: string[]) =>
+const inLists = (ids: string[]): TaskFilter[] =>
   ids.length === 0
     ? []
     : [
@@ -36,7 +36,7 @@ const inLists = (ids: string[]) =>
         { parent: { shares: { categoryId: { in: ids } } } },
       ];
 
-const liveTaskIds = async (q: Reader, matching: object[]) => {
+const liveTaskIds = async (q: DbOrTransaction, matching: TaskFilter[]) => {
   if (matching.length === 0) return [];
   const rows = await q.query.tasks.findMany({
     where: { deletedAt: { isNull: true }, OR: matching },
@@ -45,7 +45,7 @@ const liveTaskIds = async (q: Reader, matching: object[]) => {
   return rows.map((r) => r.id);
 };
 
-const accessTo = async (q: Reader, taskIds: string[]) =>
+const accessTo = async (q: DbOrTransaction, taskIds: string[]) =>
   grouped(
     taskIds.length === 0
       ? []
@@ -55,7 +55,7 @@ const accessTo = async (q: Reader, taskIds: string[]) =>
           .where(inArray(taskAccess.taskId, taskIds)),
   );
 
-const membersOf = async (q: Reader, listIds: string[]) =>
+const membersOf = async (q: DbOrTransaction, listIds: string[]) =>
   grouped(
     listIds.length === 0
       ? []
@@ -68,7 +68,7 @@ const membersOf = async (q: Reader, listIds: string[]) =>
 /** Before a write that changes who reaches what, inside its transaction when it has one. */
 export const read = async (
   { taskIds = [], listIds = [] }: { taskIds?: string[]; listIds?: string[] },
-  q: Reader = db,
+  q: DbOrTransaction = db,
 ): Promise<Reach> => {
   const reachedRows = liveTaskIds(q, [...tasksAndSubtasks(taskIds), ...inLists(listIds)]);
   const [rowIds, tasks, lists] = await Promise.all([

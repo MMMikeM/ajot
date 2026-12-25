@@ -127,27 +127,30 @@ export const remove = async (id: string, userId: string) =>
     return { contact, removed, before, changed };
   });
 
+const liveAmong = async (tx: Transaction, listIds: string[]) => {
+  if (listIds.length === 0) return new Set<string>();
+  const rows = await tx.query.categories.findMany({
+    where: { id: { in: listIds }, deletedAt: { isNull: true } },
+    columns: { id: true },
+  });
+  return new Set(rows.map((row) => row.id));
+};
+
 /**
  * The shares whose task is still there, each filed where it was unless that list has gone since.
  * A task its owner deleted keeps its share, for that task's own Undo.
  */
 const sharesStillPossible = async (tx: Transaction, shares: ShareRow[]) => {
   if (shares.length === 0) return [];
-  const [taskRows, listRows] = await Promise.all([
-    tx.query.tasks.findMany({
-      where: { id: { in: shares.map((s) => s.taskId) } },
-      columns: { id: true },
-    }),
-    tx.query.categories.findMany({
-      where: {
-        id: { in: shares.flatMap((s) => (s.categoryId ? [s.categoryId] : [])) },
-        deletedAt: { isNull: true },
-      },
-      columns: { id: true },
-    }),
-  ]);
+  const taskRows = await tx.query.tasks.findMany({
+    where: { id: { in: shares.map((s) => s.taskId) } },
+    columns: { id: true },
+  });
   const tasksThere = new Set(taskRows.map((t) => t.id));
-  const listsThere = new Set(listRows.map((l) => l.id));
+  const listsThere = await liveAmong(
+    tx,
+    shares.flatMap((s) => (s.categoryId ? [s.categoryId] : [])),
+  );
   const filedIn = (categoryId: string | null) =>
     categoryId && listsThere.has(categoryId) ? categoryId : null;
   return shares
@@ -173,24 +176,12 @@ export const restore = async (id: string, userId: string) =>
       record.contacts.length > 0
         ? await tx.insert(contacts).values(record.contacts).onConflictDoNothing().returning()
         : [];
-    const liveCategoryIds = new Set(
-      (
-        await tx.query.categories.findMany({
-          where: {
-            id: { in: record.collaborators.map((c) => c.categoryId) },
-            deletedAt: { isNull: true },
-          },
-          columns: { id: true },
-        })
-      ).map((c) => c.id),
+    const liveCategoryIds = await liveAmong(
+      tx,
+      record.collaborators.map((c) => c.categoryId),
     );
     const back = record.collaborators.filter((c) => liveCategoryIds.has(c.categoryId));
-    const leavings = back.map(({ categoryId, userId, left }) => ({
-      categoryId,
-      userId,
-      movedTaskIds: left?.movedTaskIds ?? [],
-      unfiledTaskIds: left?.unfiledTaskIds ?? [],
-    }));
+    const leavings = back.map(({ categoryId, userId, left }) => ({ categoryId, userId, ...left }));
     const sharesBack = await sharesStillPossible(tx, record.shares);
     const resharedTaskIds = [...new Set(sharesBack.map((s) => s.taskId))];
     const taskIds = [

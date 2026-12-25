@@ -108,6 +108,7 @@ describe("restoring a deleted list", () => {
 });
 
 describe("restoring a removed contact", () => {
+  const left = { movedTaskIds: [], unfiledTaskIds: [] };
   const record = {
     id: "mine",
     userId: owner,
@@ -116,8 +117,8 @@ describe("restoring a removed contact", () => {
       { id: "theirs", userId: collaborator, contactUserId: owner, createdAt: "then" },
     ],
     collaborators: [
-      { id: "c1", categoryId: "live", userId: collaborator, addedAt: "then" },
-      { id: "c2", categoryId: "gone", userId: collaborator, addedAt: "then" },
+      { id: "c1", categoryId: "live", userId: collaborator, addedAt: "then", left },
+      { id: "c2", categoryId: "gone", userId: collaborator, addedAt: "then", left },
     ],
     removedAt: hoursFromNow(-0.1),
   };

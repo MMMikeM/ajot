@@ -463,9 +463,9 @@ export const contacts = sqliteTable(
 type ContactRow = typeof contacts.$inferSelect;
 type CollaboratorRow = typeof categoryCollaborators.$inferSelect;
 type ShareRow = typeof taskShares.$inferSelect;
-// With what leaving the list took out of it, for Undo to put back; older records have none
+// With what leaving the list took out of it, for Undo to put back
 type RemovedCollaborator = CollaboratorRow & {
-  left?: { movedTaskIds: string[]; unfiledTaskIds: string[] };
+  left: { movedTaskIds: string[]; unfiledTaskIds: string[] };
 };
 
 // Removing a contact deletes both rows, the lists they shared and the tasks they shared; this
