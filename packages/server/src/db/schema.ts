@@ -90,7 +90,7 @@ export const tasks = sqliteTable(
     userId: fk("user_id", () => users.id, { onDelete: "cascade" }),
     categoryId: nullableFk("category_id", () => categories.id, { onDelete: "set null" }),
     assigneeId: nullableFk("assignee_id", () => users.id, { onDelete: "set null" }),
-    // Who sent it with "Send to", which makes it the recipient's own; set by the server only
+    // Who sent it, which made it the recipient's own. Nothing sends a task any more.
     sentById: nullableFk("sent_by_id", () => users.id, { onDelete: "set null" }),
     parentId: nullableFk("parent_id", (): AnySQLiteColumn => tasks.id, { onDelete: "cascade" }),
     title: string("title"),

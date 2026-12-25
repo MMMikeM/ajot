@@ -38,7 +38,7 @@ test("a notification reaches only its user's open streams, as its own event", ()
   registerClient(signedIn("bob"), bobs);
   registerClient(signedIn("carol"), carols);
   const payload = {
-    type: "task-sent",
+    type: "task-shared",
     taskId: "t1",
     taskTitle: "Milk",
     fromUser: "Alice",

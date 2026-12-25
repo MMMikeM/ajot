@@ -183,23 +183,6 @@ export const insert = async (data: Insert, by: string) =>
     return row;
   });
 
-// A task sent to someone, which they own. Any id already taken is a conflict, so the sender never
-// gets back a task of the recipient's; the extension's menu, which retries a send with the same id,
-// takes that conflict as its earlier try having landed.
-export const insertSent = async (data: Insert, by: string) =>
-  inTransaction(async (tx) => {
-    const [row] = await tx
-      .insert(tasks)
-      .values(stampsNotAfterNow(data, [...STAMPS]))
-      .onConflictDoNothing()
-      .returning(sentColumns);
-    if (!row) throw new IdTakenError("task", data.id);
-    await taskEventRepo.record(tx, [
-      { taskId: row.id, userId: by, kind: "sent", aboutUserId: row.userId, at: row.createdAt },
-    ]);
-    return row;
-  });
-
 type Edit = Omit<z.output<typeof updateSchema>, "id" | "updatedAt" | "deletedAt">;
 
 type ChangedSince = Awaited<ReturnType<typeof taskEventRepo.changedSince>>;

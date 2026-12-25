@@ -3,7 +3,6 @@ import * as taskRepo from "../db/task.repo";
 import * as taskShareRepo from "../db/task-share.repo";
 import * as contactRepo from "../db/contact.repo";
 import * as categoryCollaboratorRepo from "../db/category-collaborator.repo";
-import { broadcast } from "../broadcast";
 import { sendNotification } from "../notify";
 import { sendReachChanges } from "./reach";
 import { requireList, requireTask } from "./task-users";
@@ -18,7 +17,6 @@ vi.mock("../db/client", () => ({ db: {}, inTransaction: vi.fn() }));
 vi.mock("../db/task.repo", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   insert: vi.fn(),
-  insertSent: vi.fn(),
   nextSortOrder: vi.fn(async () => "a0"),
   findListItem: vi.fn(),
 }));
@@ -152,34 +150,6 @@ describe("adding someone to a list", () => {
 
 describe("who sent a task", () => {
   const draft = { id: "t2", title: "Call the plumber", createdAt: at, updatedAt: at };
-
-  test("is the signed-in sender, whatever the client says", async () => {
-    const sent = { ...draft, userId: "bob", sentById: "alice" };
-    vi.mocked(taskRepo.insertSent).mockResolvedValueOnce(sent as never);
-    vi.mocked(taskRepo.findListItem).mockResolvedValueOnce({
-      ...sent,
-      sentBy: { id: "alice", name: "Alice" },
-    } as never);
-    const res = await post(taskRoutes, "/send", {
-      ...draft,
-      recipientId: "bob",
-      sentById: "carol",
-    });
-    expect(res.status).toBe(200);
-    expect(taskRepo.insertSent).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: "bob", sentById: "alice" }),
-      "alice",
-    );
-  });
-
-  test("reaches the recipient with the sender's name on it", async () => {
-    const sent = { ...draft, userId: "bob", sentById: "alice" };
-    const listed = { ...sent, sentBy: { id: "alice", name: "Alice" } };
-    vi.mocked(taskRepo.insertSent).mockResolvedValueOnce(sent as never);
-    vi.mocked(taskRepo.findListItem).mockResolvedValueOnce(listed as never);
-    await post(taskRoutes, "/send", { ...draft, recipientId: "bob" });
-    expect(broadcast).toHaveBeenCalledWith(expect.anything(), "tasks", "insert", listed, ["bob"]);
-  });
 
   test("is never set by adding a task of one's own", async () => {
     vi.mocked(taskRepo.insert).mockResolvedValueOnce({ ...draft, userId: "alice" } as never);

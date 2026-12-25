@@ -5,7 +5,6 @@ export type PushPayload =
   | { type: "deploy" }
   | ({ type: "changes" } & Partial<ChangeSummary>)
   | { type: "task-shared"; taskId: string; taskTitle: string; fromUser: string }
-  | { type: "task-sent"; taskId: string; taskTitle: string; fromUser: string }
   // `more` is how many other tasks the same change made, for one notification standing for them all
   | {
       type: "task-updated";
@@ -210,7 +209,6 @@ export const NOTIFICATION_TRIGGERS: Record<
   PushTrigger
 > = {
   "task-shared": "shared",
-  "task-sent": "shared",
   "category-shared": "shared",
   "task-assigned": "assigned",
   "task-updated": "updated",
@@ -252,13 +250,6 @@ export const toNotification = (payload: PushPayload): ShownNotification | null =
       return {
         title: payload.fromUser,
         body: `Shared "${payload.taskTitle}" with you`,
-        url: `/task/${payload.taskId}`,
-        tag: `task:${payload.taskId}`,
-      };
-    case "task-sent":
-      return {
-        title: payload.fromUser,
-        body: `Sent you "${payload.taskTitle}"`,
         url: `/task/${payload.taskId}`,
         tag: `task:${payload.taskId}`,
       };

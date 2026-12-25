@@ -69,19 +69,6 @@ describe("a task stamped far in the future", () => {
     expect(await taskRepo.markEdited("t", later())).toBeDefined();
   });
 
-  test("when sent to someone, is stored at the server's time", async () => {
-    const sent = await taskRepo.insertSent(
-      {
-        id: "t",
-        userId: "alice",
-        title: "t",
-        updatedAt: FAR_FUTURE,
-      },
-      "alice",
-    );
-    expect(sent.updatedAt <= now()).toBe(true);
-  });
-
   test("by a restore, is stored at the server's time", async () => {
     await taskRepo.insert({ id: "t", userId: "alice", title: "t", updatedAt: PAST }, "alice");
     await taskRepo.remove("t", "alice");

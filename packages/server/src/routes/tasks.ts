@@ -57,10 +57,6 @@ const addedSchema = taskRepo.responseSchema.extend({
   shares: taskRepo.listItemSchema.shape.shares,
 });
 
-const sendSchema = taskRepo.insertSchema
-  .pick({ id: true, title: true, description: true, createdAt: true, updatedAt: true })
-  .extend({ recipientId: z.string().max(MAX_ID) });
-
 // A due date is a calendar day, so read in UTC it stays that day wherever the reader is
 const dueDateFormat = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
@@ -418,48 +414,6 @@ export const taskRoutes = authed()
         audience,
       );
       return c.json(removed, 200);
-    },
-  )
-  .openapi(
-    authedRoute({
-      method: "post",
-      path: "/send",
-      request: jsonBody(sendSchema),
-      responses: {
-        200: taskRepo.responseSchema,
-        400: true,
-        404: true,
-        409: true,
-        429: true,
-      },
-    }),
-    async (c) => {
-      const { recipientId, ...data } = c.req.valid("json");
-      const userId = c.get("userId");
-      limitSharing(userId);
-      const [isContact, sortOrder, actorName] = await Promise.all([
-        contactRepo.exists(userId, recipientId),
-        taskRepo.nextSortOrder(recipientId),
-        getUserName(userId),
-      ]);
-      if (!isContact) throw new BadRequestError("You can only send tasks to your contacts.");
-
-      // The recipient owns it, as if they'd added it, so it lands in their Inbox and not the sender's
-      const result = await taskRepo.insertSent(
-        { ...data, userId: recipientId, sentById: userId, sortOrder },
-        userId,
-      );
-      // As the list sends it, so the recipient's devices can say who sent it, offline too
-      broadcast(c, "tasks", "insert", await taskRepo.findListItem(result.id), [recipientId]);
-
-      sendNotification(recipientId, {
-        type: "task-sent",
-        taskId: result.id,
-        taskTitle: result.title,
-        fromUser: actorName,
-      });
-
-      return c.json(result, 200);
     },
   )
   .openapi(
