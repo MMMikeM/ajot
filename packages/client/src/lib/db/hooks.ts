@@ -97,13 +97,18 @@ const noteRow = ({ id, userId, title, content, taskId, createdAt }: Note): Note 
   updatedAt: now(),
 });
 
+// Put back with the $ fields it was read with, a row would keep what they said then for good, and
+// carry them into the outbox and the saved lists
+const withoutVirtualFields = <T extends object>(row: T) =>
+  Object.fromEntries(Object.entries(row).filter(([field]) => !field.startsWith("$"))) as T;
+
 // The server kept the tasks with their shares and notes, so this only puts them back on screen
 // until the restore lands. Each keeps its own updatedAt: a restore isn't an edit, and the server
 // keeps the later of the two, so stamping it now would turn away edits made after the delete.
 const restoreTasks = (tasks: Task[]) => {
   const tx = createOfflineTransaction({ mutationFnName: "restoreTasks" });
   tx.mutate(() => {
-    for (const task of tasks) tasksCollection.insert(task);
+    for (const task of tasks) tasksCollection.insert(withoutVirtualFields(task));
   });
 };
 
@@ -208,8 +213,9 @@ const restoreCategory = (
   });
   const at = now();
   const transaction = tx.mutate(() => {
-    categoriesCollection.insert({ ...category, updatedAt: at });
-    for (const task of deleted) tasksCollection.insert({ ...task, updatedAt: at });
+    categoriesCollection.insert({ ...withoutVirtualFields(category), updatedAt: at });
+    for (const task of deleted)
+      tasksCollection.insert({ ...withoutVirtualFields(task), updatedAt: at });
     for (const id of movedIds)
       if (tasksCollection.has(id))
         tasksCollection.update(id, (draft) =>
@@ -337,7 +343,9 @@ export const removeContact = (id: string) => {
       mutationFnName: "restoreContact",
       metadata,
     });
-    return restore.mutate(() => contactsCollection.insert(contact)).when("settled");
+    return restore
+      .mutate(() => contactsCollection.insert(withoutVirtualFields(contact)))
+      .when("settled");
   };
   return { transaction, undo };
 };
@@ -349,6 +357,6 @@ export const deleteAttachment = (row: Attachment) => {
   tx.mutate(() => attachmentsCollection.delete(row.id));
   return () => {
     const restore = createOfflineTransaction({ mutationFnName: "restoreAttachment" });
-    restore.mutate(() => attachmentsCollection.insert(row));
+    restore.mutate(() => attachmentsCollection.insert(withoutVirtualFields(row)));
   };
 };

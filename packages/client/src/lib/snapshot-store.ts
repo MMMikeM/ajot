@@ -58,24 +58,40 @@ export const writeSnapshot = (db: IDBDatabase, entries: Iterable<readonly [strin
 
 /**
  * The other lists, if they were saved for another account, go with it: a page opened as this one
- * would otherwise show them as its own.
+ * would otherwise show them as its own. `savedFor` is whose lists the caller knows are there, null
+ * for none at all: unless they're another account's, nothing has to be read first.
  */
-export const writeListFor = (
+export const writeListsFor = (
   db: IDBDatabase,
-  key: string,
-  data: unknown,
-  owner: string | undefined,
+  {
+    lists,
+    owner,
+    savedFor,
+  }: {
+    lists: readonly (readonly [string, unknown])[];
+    owner: string | undefined;
+    savedFor: unknown;
+  },
 ) => {
   const tx = db.transaction(STORE, "readwrite");
   const store = tx.objectStore(STORE);
+  const write = () => {
+    for (const [key, data] of [...lists, [OWNER_KEY, owner] as const]) {
+      if (data === undefined) store.delete(key);
+      else store.put(data, key);
+    }
+  };
+  if (owner !== undefined && (savedFor === owner || savedFor === null)) {
+    write();
+    // A page that's closing aborts whatever it hasn't committed: a read's answer, or a second
+    // transaction's turn, would come too late
+    tx.commit();
+    return transactionDone(tx);
+  }
   const saved = store.get(OWNER_KEY);
   saved.onsuccess = () => {
-    if (saved.result !== owner)
-      for (const other of SNAPSHOT_KEYS) if (other !== key) store.delete(other);
-    if (data === undefined) store.delete(key);
-    else store.put(data, key);
-    if (owner === undefined) store.delete(OWNER_KEY);
-    else store.put(owner, OWNER_KEY);
+    if (saved.result !== owner) for (const key of SNAPSHOT_KEYS) store.delete(key);
+    write();
   };
   return transactionDone(tx);
 };
