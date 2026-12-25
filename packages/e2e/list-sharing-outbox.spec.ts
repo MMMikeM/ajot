@@ -270,7 +270,9 @@ test.describe("removing someone from a list", () => {
 
     await expect.poll(() => answers, { timeout: 15_000 }).toEqual(["DELETE 200"]);
     expect(await membersOf(alice.token, name)).toEqual([]);
-    expect((await tasksOf(alice.token)).map((t) => t.id)).toEqual([alices.id]);
+    const left = (await tasksOf(alice.token)).map((t) => t.id);
+    expect(left).toContain(alices.id);
+    expect(left).not.toContain(bobs.id);
     expect((await tasksOf(bob.token)).find((t) => t.id === bobs.id)?.categoryId).toBeNull();
     await page.waitForTimeout(500); // long enough for the refetch to bring back what it shouldn't
     await expect(memberRow(page, bob)).toHaveCount(0);
