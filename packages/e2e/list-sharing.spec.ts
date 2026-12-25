@@ -22,7 +22,7 @@ test("choosing a contact shares the list with them, and Undo removes them", asyn
   );
   await sheet.getByRole("combobox", { name: "Add someone" }).click();
   await page.getByRole("option", { name: /^Sarah Murray/ }).click();
-  expect((await added).postDataJSON()).toEqual({ username: "sarah" });
+  expect((await added).postDataJSON()).toMatchObject({ username: "sarah" });
 
   const toast = page.locator("[data-toast-undo]", { hasText: "Shared with Sarah Murray" });
   await expect(toast).toBeVisible();

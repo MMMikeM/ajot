@@ -35,8 +35,14 @@ const nameOf = ({ type, original, modified, collection }: EditedRow) => {
 
 const KINDS: Record<string, string> = { notes: "the note ", messages: "the message " };
 
+const LIST_SHARING = ["shareList", "leaveList", "restoreListMember"];
+
 const outcomeOf = (mutationFnName: string, edit: EditedRow, name: string) => {
   const { type, collection } = edit;
+  if (LIST_SHARING.includes(mutationFnName))
+    return type === "delete"
+      ? `Couldn't leave ${name}.`
+      : `Couldn't change who ${name} is shared with.`;
   const it = `${KINDS[collection.id] ?? ""}${name}`;
   if (type === "update") return `Your change to ${it} wasn't saved.`;
   if (type === "delete")

@@ -26,8 +26,8 @@ export const newShare = (
 });
 
 /**
- * Queued behind the task's own add, which the server must have first. Returns the transaction,
- * whose `when("settled")` rejects with the server's reason if it refuses.
+ * Queued behind the task's own add, which the server must have first. Returns the transaction, for
+ * `onRefused`.
  */
 export const shareTask = (taskId: string, person: Taggable) => {
   console.log(`[mutation] shareTask task=${taskId} with=${person.id}`);

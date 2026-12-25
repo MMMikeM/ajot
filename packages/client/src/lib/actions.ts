@@ -4,7 +4,7 @@ import { getAuthToken } from "~/lib/auth/token";
 import { clearSession } from "~/lib/auth/session";
 import { getServerUrl } from "~/lib/server-url";
 import { unregisterPushSubscription } from "~/lib/sync/push";
-import { categoriesCollection, contactsCollection, tasksCollection } from "~/lib/db/collections";
+import { contactsCollection } from "~/lib/db/collections";
 
 const UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
 const TIMED_OUT = "The server took too long to answer. Check your connection and try again.";
@@ -71,49 +71,6 @@ export const acceptInvite = async (token: string) => {
   // Not awaited: the accept worked and consumed the token, so a refetch error here would offer a
   // retry that can't succeed
   contactsCollection.utils.refetch().catch(console.error);
-};
-
-export const addCollaborator = async (categoryId: string, username: string) => {
-  const res = await reach(
-    client.api.categories[":id"].collaborators.$post({
-      param: { id: categoryId },
-      json: { username },
-    }),
-  );
-  if (!res.ok) throw await errorFrom(res, "Couldn't add them. Try again.");
-  await categoriesCollection.utils.refetch();
-};
-
-/** Owner only; a collaborator removes themselves with leaveCategory. */
-export const removeCollaborator = async (categoryId: string, userId: string) => {
-  const res = await reach(
-    client.api.categories[":id"].collaborators[":userId"].$delete({
-      param: { id: categoryId, userId },
-    }),
-  );
-  if (!res.ok) throw await errorFrom(res, "Couldn't remove them. Try again.");
-  await categoriesCollection.utils.refetch();
-};
-
-/** Undoes removeCollaborator: they're back in the list, and so are the tasks it moved out. */
-export const restoreCollaborator = async (categoryId: string, userId: string) => {
-  const res = await reach(
-    client.api.categories[":id"].collaborators[":userId"].restore.$post({
-      param: { id: categoryId, userId },
-    }),
-  );
-  const failed = "Couldn't bring them back.";
-  // A 400 says why (they're no longer a contact); a 404 only names a missing record
-  if (!res.ok) throw res.status === 400 ? await errorFrom(res, failed) : new Error(failed);
-  await Promise.all([categoriesCollection.utils.refetch(), tasksCollection.utils.refetch()]);
-};
-
-export const leaveCategory = async (categoryId: string, userId: string) => {
-  const res = await client.api.categories[":id"].collaborators[":userId"].$delete({
-    param: { id: categoryId, userId },
-  });
-  if (!res.ok) throw await errorFrom(res, "Couldn't leave the list. Try again.");
-  await categoriesCollection.utils.writeDelete(categoryId as never);
 };
 
 const AUTH_FAILED = {

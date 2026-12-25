@@ -12,6 +12,7 @@ import {
   messagesCollection,
   threadReadsCollection,
 } from "~/lib/db/collections";
+import { queryClient } from "~/lib/db/query-client";
 import { clientSignedWith } from "~/lib/api";
 import { errorOf } from "~/lib/api-client";
 import { getAuthToken, subscribeAuthToken } from "~/lib/auth/token";
@@ -21,8 +22,9 @@ import { claimRefusal, tellRefusal } from "~/lib/db/refused-edits";
 import { SharedOutboxExecutor } from "~/lib/db/shared-outbox";
 import { tabLeader } from "~/lib/db/tab-leader";
 import { refetchLater, writeAccepted, writeDeleted } from "~/lib/db/synced-writes";
+import { withMember, withoutMember, type ListMember } from "~/lib/list-members";
 import type { CategoryTaskAction } from "~/lib/constants";
-import type { Task, ThreadRead } from "~/lib/types";
+import type { Category, Task, ThreadRead } from "~/lib/types";
 import type { ISODateString } from "@newtab-todo/shared/iso";
 import type { Collection, Transaction } from "@tanstack/db";
 
@@ -285,6 +287,95 @@ const unshareTask = async ({
   if (res.status === 404) refetchLater(tasksCollection);
 };
 
+const syncedRow = <Row extends { id: string }>(list: string, id: string) =>
+  queryClient.getQueryData<Row[]>([list])?.find((row) => row.id === id);
+
+// Onto the list as it's synced now: the edit holds everyone in it when it was made, which would
+// bring back someone the server refused since, or drop someone added on another device
+const writeMembers = async (
+  listId: string,
+  change: (members: Category["collaborators"]) => ListMember[],
+) => {
+  const list = syncedRow<Category>("categories", listId);
+  if (!list) return;
+  await writeAccepted({
+    type: "update",
+    key: listId,
+    modified: { id: listId, collaborators: change(list.collaborators) },
+    collection: categoriesCollection,
+  });
+};
+
+// Only what the edit changed, since the live event can bring a newer row before the answer
+const writeChanges = (m: PendingWrite) =>
+  writeAccepted(m.type === "update" ? { ...m, modified: { id: m.key, ...m.changes } } : m);
+
+export type ListMemberMetadata = { member: ListMember };
+
+const shareList = async ({
+  transaction,
+}: {
+  transaction: { metadata: Record<string, unknown> };
+}) => {
+  const client = clientFor(transaction.metadata);
+  const { member } = transaction.metadata as ListMemberMetadata;
+  const { id, categoryId, userId, user } = member;
+  console.log(`[sync:categories] share → list=${categoryId} user=${userId}`);
+  await assertOk(
+    await client.api.categories[":id"].collaborators.$post({
+      param: { id: categoryId },
+      json: { id, username: user.username },
+    }),
+  );
+  await writeMembers(categoryId, (members) => withMember(members, member));
+};
+
+export type ListLeavingMetadata = { categoryId: string; userId: string };
+
+// Someone the list's owner removes, whose page keeps the list, or you, whose page loses it
+const leaveList = async ({
+  transaction,
+}: {
+  transaction: { metadata: Record<string, unknown>; mutations: PendingWrite[] };
+}) => {
+  const client = clientFor(transaction.metadata);
+  const { categoryId, userId } = transaction.metadata as ListLeavingMetadata;
+  console.log(`[sync:categories] leave → list=${categoryId} user=${userId}`);
+  await assertDeleted(
+    await client.api.categories[":id"].collaborators[":userId"].$delete({
+      param: { id: categoryId, userId },
+    }),
+  );
+  for (const m of transaction.mutations)
+    if (m.collection === categoriesCollection && m.type === "update")
+      await writeMembers(categoryId, (members) => withoutMember(members, userId));
+    else await writeChanges(m);
+  refetchSharedLists();
+};
+
+const restoreListMember = async ({
+  transaction,
+}: {
+  transaction: { metadata: Record<string, unknown>; mutations: PendingWrite[] };
+}) => {
+  const client = clientFor(transaction.metadata);
+  const { member } = transaction.metadata as ListMemberMetadata;
+  const { categoryId, userId } = member;
+  console.log(`[sync:categories] restore → list=${categoryId} user=${userId}`);
+  await assertOk(
+    await client.api.categories[":id"].collaborators[":userId"].restore.$post({
+      param: { id: categoryId, userId },
+    }),
+  );
+  await writeMembers(categoryId, (members) => withMember(members, member));
+  for (const m of transaction.mutations) {
+    const alreadyBack = m.type === "insert" && syncedRow("tasks", m.key);
+    if (m.collection === tasksCollection && !alreadyBack) await writeChanges(m);
+  }
+  // Not every task comes back: one they've moved since stays where they put it
+  refetchSharedLists();
+};
+
 export type CategoryDeleteMetadata = {
   categoryId: string;
   tasks: CategoryTaskAction;
@@ -437,6 +528,9 @@ export const offline = new SharedOutboxExecutor({
     fileShare,
     shareTask,
     unshareTask,
+    shareList,
+    leaveList,
+    restoreListMember,
     deleteCategory: deleteCategoryWithTasks,
     restoreCategory: restoreCategoryWithTasks,
     removeContact,

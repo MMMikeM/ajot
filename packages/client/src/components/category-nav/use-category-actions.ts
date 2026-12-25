@@ -13,8 +13,8 @@ import { onRefused } from "~/lib/db/offline";
 import { useActiveCategoryId, setActiveCategoryId } from "~/lib/state/active-category";
 import { useCurrentUserId, useOptimisticUserId } from "~/lib/auth/current-user";
 import { categoriesById } from "~/lib/task-holders";
-import { leaveCategory } from "~/lib/actions";
-import { pushUndoToast, quoted, type NamedTitle } from "~/lib/undo-toast";
+import { leaveList } from "~/lib/db/share-list";
+import { pushUndoToast, quoted, tellRefused, type NamedTitle } from "~/lib/undo-toast";
 import { countOpenTasksByCategory } from "~/lib/effective-category";
 import type { CategoryTaskAction } from "~/lib/constants";
 import type { Category } from "~/lib/types";
@@ -56,6 +56,9 @@ export const useCategoryActions = () => {
 
   const handleSetColor = (id: string, color: string | null) => updateCategory(id, { color });
 
+  const openAnotherThan = (id: string) =>
+    setActiveCategoryId(categories.find((c) => c.id !== id)?.id ?? null);
+
   const deleteAndMoveOn = (cat: Category, tasks: CategoryTaskAction, title: NamedTitle) => {
     const wasActive = cat.id === activeCategoryId;
     const { transaction, undo } = deleteCategory(cat.id, tasks);
@@ -68,9 +71,7 @@ export const useCategoryActions = () => {
       toastManager.add({ title: `Couldn't delete “${cat.name}”. Try again.` });
       if (wasActive) setActiveCategoryId(cat.id);
     });
-    if (!wasActive) return;
-    const remaining = categories.filter((c) => c.id !== cat.id);
-    setActiveCategoryId(remaining.length > 0 ? remaining[0].id : null);
+    if (wasActive) openAnotherThan(cat.id);
   };
 
   const handleDelete = (id: string) => {
@@ -101,22 +102,15 @@ export const useCategoryActions = () => {
     );
   };
 
-  const handleLeave = async (categoryId: string) => {
+  const handleLeave = (categoryId: string) => {
     if (!authUserId) return;
-    try {
-      await leaveCategory(categoryId, authUserId);
-    } catch (err) {
-      console.error("[leave] failed:", err);
-      const name = categories.find((c) => c.id === categoryId)?.name;
-      toastManager.add({
-        title: name
-          ? `Couldn't leave “${name}”. Try again.`
-          : "Couldn't leave the list. Try again.",
-      });
-      return;
-    }
-    const remaining = categories.filter((c) => c.id !== categoryId);
-    setActiveCategoryId(remaining.length > 0 ? remaining[0].id : null);
+    const name = categories.find((c) => c.id === categoryId)?.name;
+    const wasActive = categoryId === activeCategoryId;
+    onRefused(leaveList(categoryId), (err) => {
+      tellRefused(name ? `Couldn't leave “${name}”.` : "Couldn't leave the list.")(err);
+      if (wasActive) setActiveCategoryId(categoryId);
+    });
+    if (wasActive) openAnotherThan(categoryId);
   };
 
   return {

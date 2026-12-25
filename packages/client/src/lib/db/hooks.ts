@@ -107,7 +107,7 @@ const noteRow = ({ id, userId, title, content, taskId, createdAt, updatedAt }: N
 
 // Put back with the $ fields it was read with, a row would keep what they said then for good, and
 // carry them into the outbox and the saved lists
-const withoutVirtualFields = <T extends object>(row: T) =>
+export const withoutVirtualFields = <T extends object>(row: T) =>
   Object.fromEntries(Object.entries(row).filter(([field]) => !field.startsWith("$"))) as T;
 
 // The server kept the tasks with their shares and notes, so this only puts them back on screen
@@ -146,8 +146,7 @@ export const updateCategory = (id: string, fields: Partial<Category>) => {
 };
 
 /**
- * Returns the transaction, whose `when("settled")` rejects if the server refuses, and an
- * undo that puts back exactly what this changed.
+ * Returns the transaction, for `onRefused`, and an undo that puts back exactly what this changed.
  */
 export const deleteCategory = (id: string, tasks: CategoryTaskAction) => {
   console.log(`[mutation] deleteCategory id=${id} tasks=${tasks}`);
@@ -268,8 +267,8 @@ export const deleteNote = (id: string) => {
 };
 
 /**
- * Saved here at once and sent when it can be. Returns the transaction, whose `when("settled")`
- * rejects with the server's reason if it refuses, as when the task was unshared meanwhile.
+ * Saved here at once and sent when it can be. Returns the transaction, for `onRefused`: the server
+ * refuses it when the task was unshared meanwhile.
  */
 export const addMessage = (
   fields: Pick<Message, "taskId" | "content" | "user">,
@@ -327,9 +326,8 @@ export const deleteMessage = (id: string) => {
 
 /**
  * Removes the contact for both people, not only this user, and the lists they shared. Its Undo
- * queues behind it, so a dropped connection loses neither. Returns the transaction, whose
- * `when("settled")` rejects if the server refuses, and an undo that resolves once the server
- * has them back.
+ * queues behind it, so a dropped connection loses neither. Returns the transaction, for
+ * `onRefused`, and an undo that resolves once the server has them back.
  */
 export const removeContact = (id: string) => {
   console.log(`[mutation] removeContact id=${id}`);

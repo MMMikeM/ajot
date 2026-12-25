@@ -129,7 +129,7 @@ test.describe("task detail — functionality", () => {
     await tapAddLine(drawer(page), "Share");
     await page.getByRole("option", { name: user2Auth.name }).click();
 
-    await expect(page.getByText(`Not shared with ${user2Auth.name}. ${error}`)).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveText(`Not shared with ${user2Auth.name}. ${error}`);
     await expect(drawer(page).getByRole("button", { name: "Remove" })).toHaveCount(0);
   });
 

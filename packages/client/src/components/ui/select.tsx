@@ -24,7 +24,7 @@ const selectTriggerVariants = tv({
     variant: {
       pill: [
         "rounded-full",
-        "px-3 py-1.5",
+        "px-3 py-1.5 touch:h-11 touch:px-4",
         "border border-ghost text-hint",
         "hover:border-hint hover:text-foreground",
         "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",

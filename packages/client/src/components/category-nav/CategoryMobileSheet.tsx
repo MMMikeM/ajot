@@ -295,7 +295,7 @@ function CategoryMobileSheet() {
                       onDelete={handleDelete}
                       onLeave={(id) => {
                         setOptionsOpen(false);
-                        void handleLeave(id);
+                        handleLeave(id);
                       }}
                       Close={DrawerClose}
                     />

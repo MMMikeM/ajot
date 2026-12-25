@@ -59,6 +59,12 @@ export const pushUndoToast = (title: string | NamedTitle, onUndo: () => void) =>
 export const pushActionToast = (title: string | NamedTitle, action: ToastAction) =>
   pushWithButton(title, { action });
 
+/** The sheet it was changed in may have closed by the time the server answers, so a toast says it. */
+export const tellRefused = (outcome: string) => (err: unknown) => {
+  const reason = err instanceof Error && err.message ? err.message : "Try again.";
+  toastManager.add({ title: `${outcome} ${reason}`, priority: "high", timeout: 8000, data: {} });
+};
+
 export const quoted = (name: string, after: string, before = ""): NamedTitle => ({
   before: `${before}“`,
   name: name.split("\n", 1)[0],

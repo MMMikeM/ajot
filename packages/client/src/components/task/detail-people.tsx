@@ -9,7 +9,7 @@ import type { CategoriesById } from "~/lib/task-holders";
 import { ownerNameOf, peopleOnTask, type People } from "~/lib/people";
 import { usePeople } from "~/lib/hooks/use-people";
 import { shareTask, unshareTask } from "~/lib/db/share-task";
-import { toastManager } from "~/lib/undo-toast";
+import { tellRefused } from "~/lib/undo-toast";
 import { useOptimisticUserId } from "~/lib/auth/current-user";
 import {
   Select,
@@ -239,12 +239,6 @@ export const SubtaskSharing = ({
       , like the task it’s in
     </DetailRow>
   );
-};
-
-/** The sheet may have closed by the time the server answers, so a toast says it. */
-const tellRefused = (outcome: string) => (err: unknown) => {
-  const reason = err instanceof Error && err.message ? err.message : "Try again.";
-  toastManager.add({ title: `${outcome} ${reason}`, timeout: 8000, data: {} });
 };
 
 const AddShare = ({ task, sharing }: { task: Task; sharing: Sharing }) => {

@@ -52,6 +52,17 @@ test("a list's delete is told as the list's, not as its tasks'", () => {
   expect(told("deleteCategory", rows).outcome).toBe("Couldn't delete “Work”.");
 });
 
+test("a list's sharing is told as sharing, and leaving it as leaving", () => {
+  const list = { name: "Groceries" };
+  const outcomeOf = (mutationFnName: string, type: EditedRow["type"]) =>
+    told(mutationFnName, [edited("tasks", "update", {}), edited("categories", type, list, list)])
+      .outcome;
+  const notChanged = "Couldn't change who “Groceries” is shared with.";
+  expect(outcomeOf("shareList", "update")).toBe(notChanged);
+  expect(outcomeOf("leaveList", "update")).toBe(notChanged);
+  expect(outcomeOf("leaveList", "delete")).toBe("Couldn't leave “Groceries”.");
+});
+
 test("how far a conversation was read is never told", () => {
   const read = edited("threadReads", "update", {});
   expect(refusedEdit("syncThreadReads", [read], GONE)).toBeUndefined();

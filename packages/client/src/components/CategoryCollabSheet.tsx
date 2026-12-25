@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { useCategories, useContacts } from "~/lib/db/hooks";
-import { addCollaborator, removeCollaborator, restoreCollaborator } from "~/lib/actions";
+import { onRefused } from "~/lib/db/offline";
+import { newMember, shareList, unshareList } from "~/lib/db/share-list";
+import type { ListMember } from "~/lib/list-members";
+import type { Contact } from "~/lib/types";
 import { useAuthToken } from "~/lib/auth/token";
-import { pushUndoToast, toastManager } from "~/lib/undo-toast";
+import { pushUndoToast, tellRefused, toastManager } from "~/lib/undo-toast";
 import {
   Drawer,
   DrawerContent,
@@ -38,62 +41,42 @@ export function CategoryCollabSheet({
   onClose: () => void;
 }) {
   useBackToClose(open, onClose);
-  const [error, setError] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
   const [addedLastContact, setAddedLastContact] = useState(false);
 
   const { data: allCategories = [] } = useCategories();
   const { data: allContacts = [] } = useContacts();
 
   const category = allCategories.find((c) => c.id === categoryId);
-  const collabs = (category?.collaborators ?? []).map((c) => c.user);
+  const collabs = category?.collaborators ?? [];
 
   const isAuthed = !!useAuthToken();
-  const collabIds = new Set(collabs.map((c) => c.id));
-  const addableContacts = isAuthed
-    ? allContacts.filter((c) => !collabIds.has(c.contactUserId))
-    : [];
+  const collabIds = new Set(collabs.map((c) => c.userId));
+  const addableContacts =
+    isAuthed && category ? allContacts.filter((c) => !collabIds.has(c.contactUserId)) : [];
 
-  const handleAdd = async (username: string) => {
-    const contact = addableContacts.find((c) => c.contactUser.username === username)?.contactUser;
-    setAdding(true);
-    setError(null);
-    try {
-      await addCollaborator(categoryId, username);
-      setAddedLastContact(addableContacts.length === 1);
-      if (contact)
-        pushUndoToast(
-          { before: "Shared with ", name: contact.name },
-          () => void handleRemove(contact.id),
-        );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't add them. Try again.");
-    } finally {
-      setAdding(false);
-    }
+  const share = ({ contactUser }: Contact) => {
+    setAddedLastContact(addableContacts.length === 1);
+    const member = newMember(categoryId, contactUser);
+    const { name } = contactUser;
+    const sharing = shareList(member);
+    const undoToastId = pushUndoToast({ before: "Shared with ", name }, () => {
+      onRefused(unshareList(member).transaction, tellRefused(`Still shared with ${name}.`));
+    });
+    onRefused(sharing, (err) => {
+      toastManager.close(undoToastId);
+      tellRefused(`Not shared with ${name}.`)(err);
+    });
   };
 
-  /** Whether it worked; the reason is shown in the sheet. */
-  const handleRemove = async (userId: string) => {
-    setError(null);
-    try {
-      await removeCollaborator(categoryId, userId);
-      return true;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't remove them. Try again.");
-      return false;
-    }
-  };
-
-  const removeWithUndo = async ({ id, name }: { id: string; name: string }) => {
-    if (!(await handleRemove(id))) return;
-    pushUndoToast({ before: "Removed ", name }, () => {
-      restoreCollaborator(categoryId, id).catch((err) => {
-        console.error("[collaborators] restore failed:", err);
-        toastManager.add({
-          title: err instanceof Error ? err.message : `Couldn't bring back ${name}`,
-        });
-      });
+  const removeWithUndo = (member: ListMember) => {
+    const { name } = member.user;
+    const { transaction, undo } = unshareList(member);
+    const undoToastId = pushUndoToast({ before: "Removed ", name }, () => {
+      onRefused(undo(), tellRefused(`Couldn't bring back ${name}.`));
+    });
+    onRefused(transaction, (err) => {
+      toastManager.close(undoToastId);
+      tellRefused(`Still shared with ${name}.`)(err);
     });
   };
 
@@ -122,45 +105,37 @@ export function CategoryCollabSheet({
           {collabs.length > 0 && (
             <div className="flex flex-col gap-2">
               <SectionLabel>Shared with</SectionLabel>
-              {collabs.map((collab) => (
-                <ListRow key={collab.id} className="-mx-2">
-                  <InitialsAvatar name={collab.name} userId={collab.id} size="md" />
-                  <TextStack title={collab.name} subtitle={`@${collab.username}`} />
+              {collabs.map((member) => (
+                <ListRow key={member.userId} className="-mx-2">
+                  <InitialsAvatar name={member.user.name} userId={member.userId} size="md" />
+                  <TextStack title={member.user.name} subtitle={`@${member.user.username}`} />
                   <RevealGroup>
-                    <RevealButton onClick={() => void removeWithUndo(collab)}>Remove</RevealButton>
+                    <RevealButton onClick={() => removeWithUndo(member)}>Remove</RevealButton>
                   </RevealGroup>
                 </ListRow>
               ))}
             </div>
           )}
 
-          {(addableContacts.length > 0 || error) && (
-            <div className="flex flex-col gap-2">
-              {addableContacts.length > 0 && (
-                <Select
-                  value={null}
-                  disabled={adding}
-                  onValueChange={(v) => {
-                    if (typeof v === "string") void handleAdd(v);
-                  }}
-                >
-                  <SelectTrigger
-                    className="self-start touch:h-10 touch:px-4"
-                    aria-label="Add someone"
-                  >
-                    <SelectValue placeholder={adding ? "Adding…" : "Add someone…"} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {addableContacts.map((c) => (
-                      <SelectItem key={c.contactUserId} value={c.contactUser.username}>
-                        {c.contactUser.name} (@{c.contactUser.username})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-              {error && <p className="text-xs text-destructive">{error}</p>}
-            </div>
+          {addableContacts.length > 0 && (
+            <Select
+              value={null}
+              onValueChange={(v) => {
+                const contact = addableContacts.find((c) => c.contactUserId === v);
+                if (contact) share(contact);
+              }}
+            >
+              <SelectTrigger className="self-start" aria-label="Add someone">
+                <SelectValue placeholder="Add someone…" />
+              </SelectTrigger>
+              <SelectContent>
+                {addableContacts.map((c) => (
+                  <SelectItem key={c.contactUserId} value={c.contactUserId}>
+                    {c.contactUser.name} (@{c.contactUser.username})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           )}
 
           {addableContacts.length === 0 && (
