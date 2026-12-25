@@ -26,6 +26,7 @@ import { writeDeleted } from "~/lib/db/synced-writes";
 import { trackSyncState, type SyncState } from "~/lib/sync/sync-state";
 import { shareSessionWithWorker } from "~/lib/sync/worker-session";
 import { checkForUpdate } from "~/lib/sync/register-sw";
+import { whenIdle } from "~/lib/when-idle";
 
 let stream: ReturnType<typeof openEventStream> | null = null;
 // Bumped by each connect and disconnect: a connect still waiting for its ticket opens nothing once
@@ -85,6 +86,15 @@ const isSynced = (model: ModelName): model is keyof typeof collectionMap => mode
 const refetchAll = () => {
   for (const collection of Object.values(collectionMap))
     collection.utils.refetch().catch(console.error);
+};
+
+// A list no component reads is never fetched, or saved for opening offline: notes and attachments,
+// until a task is opened. Subscribed to rather than preloaded, since the library drops a list, and
+// its cached rows, once nothing has read it for five minutes.
+const keepListsLoaded = () => {
+  const lists: { subscribeChanges: (onChange: () => void) => unknown }[] =
+    Object.values(collectionMap);
+  for (const list of lists) list.subscribeChanges(() => {});
 };
 
 type SyncedCollection = (typeof collectionMap)[keyof typeof collectionMap];
@@ -236,6 +246,7 @@ const listenSwMessages = () => {
 
 export const initSync = () => {
   const target = getBuildTarget();
+  whenIdle(keepListsLoaded);
   if (target === "browser" || (target === "extension" && !backgroundHoldsSse())) {
     if (!stream && getAuthToken()) void connectSSE();
     subscribeAuthToken(reconnect);

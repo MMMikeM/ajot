@@ -1,4 +1,4 @@
-import { openDb, transactionDone } from "~/lib/idb";
+import { inTransaction, openDb, transactionDone } from "~/lib/idb";
 // The extension backgrounds write it with no tab open (lib/sync/prewarm.ts), so it lives outside
 // lib/db, which they can't import.
 const DB_NAME = "newtab-todo-snapshot";
@@ -46,14 +46,11 @@ export const readSnapshot = async (db: IDBDatabase, keys: readonly string[]) => 
   return found;
 };
 
-export const writeSnapshot = (db: IDBDatabase, entries: Iterable<readonly [string, unknown]>) => {
-  const tx = db.transaction(STORE, "readwrite");
-  const store = tx.objectStore(STORE);
+const putEntries = (store: IDBObjectStore, entries: Iterable<readonly [string, unknown]>) => {
   for (const [key, data] of entries) {
     if (data === undefined) store.delete(key);
     else store.put(data, key);
   }
-  return transactionDone(tx);
 };
 
 /**
@@ -75,12 +72,7 @@ export const writeListsFor = (
 ) => {
   const tx = db.transaction(STORE, "readwrite");
   const store = tx.objectStore(STORE);
-  const write = () => {
-    for (const [key, data] of [...lists, [OWNER_KEY, owner] as const]) {
-      if (data === undefined) store.delete(key);
-      else store.put(data, key);
-    }
-  };
+  const write = () => putEntries(store, [...lists, [OWNER_KEY, owner]]);
   if (owner !== undefined && (savedFor === owner || savedFor === null)) {
     write();
     // A page that's closing aborts whatever it hasn't committed: a read's answer, or a second
@@ -100,14 +92,31 @@ export const writeListsFor = (
  * Writes and closes again: a connection left open would block a newer deploy's upgrade until
  * this one closed it.
  */
-export const saveSnapshot = async (entries: Iterable<readonly [string, unknown]>) => {
-  const db = await openSnapshotDb();
-  try {
-    await writeSnapshot(db, entries);
-  } finally {
-    db.close();
-  }
-};
+export const saveSnapshot = (entries: Iterable<readonly [string, unknown]>) =>
+  inTransaction(openSnapshotDb, STORE, "readwrite", (tx) => {
+    putEntries(tx.objectStore(STORE), entries);
+    return () => {};
+  });
+
+/**
+ * Saves what `change` makes of the entries saved under `keys`, in one transaction, so nothing
+ * another context saves can land in between and be undone.
+ */
+export const changeSnapshot = (
+  keys: readonly string[],
+  change: (saved: Map<string, unknown>) => Iterable<readonly [string, unknown]>,
+) =>
+  inTransaction(openSnapshotDb, STORE, "readwrite", (tx) => {
+    const store = tx.objectStore(STORE);
+    const reads = keys.map((key) => [key, store.get(key)] as const);
+    reads.at(-1)?.[1].addEventListener("success", () => {
+      const found = reads.flatMap(([key, { result }]) =>
+        result === undefined ? [] : [[key, result as unknown] as const],
+      );
+      putEntries(store, change(new Map(found)));
+    });
+    return () => {};
+  });
 
 /** Leaves the worker's session, kept in the same store, alone. */
 export const clearSavedLists = () =>
