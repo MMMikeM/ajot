@@ -311,8 +311,13 @@ test.describe("reading the outbox", () => {
       (r) => r.method() === "POST" && r.url().endsWith("/api/tasks") && attempts++,
     );
     await addTask(leader, "Retried by the leader");
-    await expect.poll(() => attempts, { timeout: 15_000 }).toBeGreaterThanOrEqual(3);
-    expect(await journalReads(other)).toBe(0);
+    // Heard of and read once, to show it
+    await expect(other.getByText("Retried by the leader")).toBeVisible();
+    const readToShow = await journalReads(other);
+    expect(readToShow).toBeGreaterThan(0);
+    const retried = attempts + 3;
+    await expect.poll(() => attempts, { timeout: 15_000 }).toBeGreaterThanOrEqual(retried);
+    expect(await journalReads(other)).toBe(readToShow);
     expect(sent.sent).toEqual([]);
   });
 
@@ -338,6 +343,8 @@ test.describe("reading the outbox", () => {
     await leader.waitForTimeout(1000);
     // Listed and loaded in one read, then one each as the leader marks it sent and checks the mark
     // landed in IndexedDB
-    expect(await journalReads(leader)).toBeLessThanOrEqual(3);
+    const reads = await journalReads(leader);
+    expect(reads).toBeGreaterThan(0);
+    expect(reads).toBeLessThanOrEqual(3);
   });
 });

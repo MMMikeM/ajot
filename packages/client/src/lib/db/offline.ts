@@ -12,7 +12,6 @@ import {
   messagesCollection,
   threadReadsCollection,
 } from "~/lib/db/collections";
-import { queryClient } from "~/lib/db/query-client";
 import { clientSignedWith } from "~/lib/api";
 import { errorOf } from "~/lib/api-client";
 import { getAuthToken, subscribeAuthToken } from "~/lib/auth/token";
@@ -21,10 +20,10 @@ import { createOutboxStorage } from "~/lib/db/outbox-storage";
 import { claimRefusal, tellRefusal } from "~/lib/db/refused-edits";
 import { SharedOutboxExecutor } from "~/lib/db/shared-outbox";
 import { tabLeader } from "~/lib/db/tab-leader";
-import { refetchLater, writeAccepted, writeDeleted } from "~/lib/db/synced-writes";
-import { withMember, withoutMember, type ListMember } from "~/lib/list-members";
+import { refetchLater, writeAccepted, writeAnswer, writeDeleted } from "~/lib/db/synced-writes";
+import type { ListMember } from "~/lib/list-members";
 import type { CategoryTaskAction } from "~/lib/constants";
-import type { Category, Task, ThreadRead } from "~/lib/types";
+import type { Task, ThreadRead } from "~/lib/types";
 import type { ISODateString } from "@newtab-todo/shared/iso";
 import type { Collection, Transaction } from "@tanstack/db";
 
@@ -53,6 +52,7 @@ const assertDeleted = (res: Response) => (res.status === 404 ? res : assertOk(re
 
 type PendingWrite = {
   type: string;
+  original: Record<string, unknown>;
   modified: Record<string, unknown>;
   changes: Record<string, unknown>;
   key: string;
@@ -91,7 +91,7 @@ const syncMutation =
       const res = await assertOk(await endpoint.$put({ json: payload }));
       const updated = await res.json();
       console.log(`[sync:${name}] PUT ← 200, writing to synced store`);
-      await writeAccepted({ type: "update", key: m.key, modified: updated, collection });
+      await writeAnswer(collection, updated);
     } else if (m.type === "delete") {
       console.log(`[sync:${name}] DELETE → id=${m.key}`);
       await assertDeleted(await endpoint.$delete({ json: { id: m.key } }));
@@ -240,8 +240,7 @@ const fileShare = async ({
   console.log(`[sync:tasks] file share → task=${taskId} list=${categoryId}`);
   await assertOk(await client.api.tasks.share.$put({ json: { taskId, categoryId } }));
   const [filed] = transaction.mutations;
-  if (filed)
-    await writeAccepted({ ...filed, modified: { id: taskId, shares: filed.modified.shares } });
+  if (filed) await writeAccepted(filed);
 };
 
 export type ShareTaskMetadata = {
@@ -266,7 +265,7 @@ const shareTask = async ({
     const shares = (m.modified.shares as Task["shares"]).map((share) =>
       share.id === json.id ? { ...share, ...stored } : share,
     );
-    await writeAccepted({ ...m, modified: { id: m.key, shares } });
+    await writeAccepted({ ...m, modified: { ...m.modified, shares } });
   }
 };
 
@@ -281,41 +280,17 @@ const unshareTask = async ({
   const { id } = transaction.metadata as UnshareTaskMetadata;
   console.log(`[sync:tasks] unshare → share=${id}`);
   const res = await assertDeleted(await client.api.tasks.share.$delete({ json: { id } }));
-  for (const m of transaction.mutations)
-    await writeAccepted({ ...m, modified: { id: m.key, shares: m.modified.shares } });
+  for (const m of transaction.mutations) await writeAccepted(m);
   // They may still have it under another device's share, which the list then shows
   if (res.status === 404) refetchLater(tasksCollection);
 };
-
-const syncedRow = <Row extends { id: string }>(list: string, id: string) =>
-  queryClient.getQueryData<Row[]>([list])?.find((row) => row.id === id);
-
-// Onto the list as it's synced now: the edit holds everyone in it when it was made, which would
-// bring back someone the server refused since, or drop someone added on another device
-const writeMembers = async (
-  listId: string,
-  change: (members: Category["collaborators"]) => ListMember[],
-) => {
-  const list = syncedRow<Category>("categories", listId);
-  if (!list) return;
-  await writeAccepted({
-    type: "update",
-    key: listId,
-    modified: { id: listId, collaborators: change(list.collaborators) },
-    collection: categoriesCollection,
-  });
-};
-
-// Only what the edit changed, since the live event can bring a newer row before the answer
-const writeChanges = (m: PendingWrite) =>
-  writeAccepted(m.type === "update" ? { ...m, modified: { id: m.key, ...m.changes } } : m);
 
 export type ListMemberMetadata = { member: ListMember };
 
 const shareList = async ({
   transaction,
 }: {
-  transaction: { metadata: Record<string, unknown> };
+  transaction: { metadata: Record<string, unknown>; mutations: PendingWrite[] };
 }) => {
   const client = clientFor(transaction.metadata);
   const { member } = transaction.metadata as ListMemberMetadata;
@@ -327,7 +302,7 @@ const shareList = async ({
       json: { id, username: user.username },
     }),
   );
-  await writeMembers(categoryId, (members) => withMember(members, member));
+  for (const m of transaction.mutations) await writeAccepted(m);
 };
 
 export type ListLeavingMetadata = { categoryId: string; userId: string };
@@ -346,10 +321,7 @@ const leaveList = async ({
       param: { id: categoryId, userId },
     }),
   );
-  for (const m of transaction.mutations)
-    if (m.collection === categoriesCollection && m.type === "update")
-      await writeMembers(categoryId, (members) => withoutMember(members, userId));
-    else await writeChanges(m);
+  for (const m of transaction.mutations) await writeAccepted(m);
   refetchSharedLists();
 };
 
@@ -367,11 +339,7 @@ const restoreListMember = async ({
       param: { id: categoryId, userId },
     }),
   );
-  await writeMembers(categoryId, (members) => withMember(members, member));
-  for (const m of transaction.mutations) {
-    const alreadyBack = m.type === "insert" && syncedRow("tasks", m.key);
-    if (m.collection === tasksCollection && !alreadyBack) await writeChanges(m);
-  }
+  for (const m of transaction.mutations) await writeAccepted(m);
   // Not every task comes back: one they've moved since stays where they put it
   refetchSharedLists();
 };

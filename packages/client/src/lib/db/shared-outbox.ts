@@ -8,8 +8,9 @@ import {
   type OfflineTransaction,
 } from "@tanstack/offline-transactions";
 import { createTransaction, DuplicateTransactionIdError, type PendingMutation } from "@tanstack/db";
-import type { OutboxStorage } from "~/lib/db/outbox-storage";
+import { nextQueueTime, type OutboxStorage } from "~/lib/db/outbox-storage";
 import { refetchLater, writeAccepted } from "~/lib/db/synced-writes";
+import type { TabLeader } from "~/lib/db/tab-leader";
 
 type Settlement = { type: "settled"; id: string; error?: { name: string; message: string } };
 type Message = { type: "queued" } | Settlement;
@@ -18,7 +19,13 @@ type Unsettled = { mutations: PendingMutation[]; metadata: unknown };
 
 type ExecutorInternals = {
   loadAndReplayTransactions?: () => Promise<void>;
-  scheduler?: KeyScheduler;
+  scheduler: KeyScheduler;
+};
+
+type SharedOutboxConfig = OfflineConfig & {
+  storage?: OutboxStorage;
+  leaderElection?: TabLeader;
+  canSend: (metadata: unknown) => boolean;
 };
 
 const CHANNEL = "outbox";
@@ -28,16 +35,44 @@ const REPLAY_RETRY_MS = 5_000;
 
 const QUEUED: Message = { type: "queued" };
 
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * A tab that slept as another took the lead still counts itself the leader as it wakes. It would
+ * send what the other has since sent, and take an edit it was sending, now gone from the outbox,
+ * for one refused.
+ */
+const onlyWhileLeading = (
+  leader: TabLeader | undefined,
+  mutationFns: OfflineConfig["mutationFns"],
+) =>
+  Object.fromEntries(
+    Object.entries(mutationFns).map(([name, send]): [string, typeof send] => [
+      name,
+      async (params) => {
+        if (leader && !(await leader.stillLeads())) throw new Error("Another tab leads now");
+        try {
+          return await send(params);
+        } catch (err) {
+          await leader?.stillLeads();
+          throw err;
+        }
+      },
+    ]),
+  );
+
 /**
  * The library's executor only queues in the leader: anywhere else, or before the leader is known,
- * it sends an edit straight away and drops it if it can't. Here a tab that doesn't lead saves the
- * edit to the outbox's localStorage journal, which has landed before the tab can close, and tells
- * the others. The leader picks it up, sends it, and tells the tab once the server has it.
+ * it sends an edit straight away and drops it if it can't. Here every tab, the leader too, saves
+ * the edit to the outbox's localStorage journal, which has landed before the tab can close, and
+ * tells the others, which show it. The leader picks it up, sends it, and tells the others once the
+ * server has it.
  */
 export class SharedOutboxExecutor extends OfflineExecutor {
   readonly #outbox: OutboxManager | null;
   readonly #mutationFns: OfflineConfig["mutationFns"];
   readonly #canSend: (metadata: unknown) => boolean;
+  readonly #leader: TabLeader | undefined;
   readonly #channel: BroadcastChannel | null = null;
   readonly #unsettled = new Map<string, Unsettled>();
   readonly #restored = new Set<string>();
@@ -45,15 +80,18 @@ export class SharedOutboxExecutor extends OfflineExecutor {
   #reading: Promise<void> | null = null;
   #readAgain = false;
   #replayTimer: ReturnType<typeof setTimeout> | null = null;
+  #steppingDown = false;
 
-  constructor(
-    config: OfflineConfig & { storage?: OutboxStorage; canSend: (metadata: unknown) => boolean },
-  ) {
+  constructor(config: SharedOutboxConfig) {
     // Set once this executor exists: the library calls it from the constructor's async start
-    const leading = { onLead: () => {}, onUnread: () => {} };
-    const { storage } = config;
+    const leading = { onLead: () => {}, onLost: () => {}, onUnread: () => {} };
+    const { storage, leaderElection } = config;
+    const leads = () => leaderElection?.isLeader() ?? true;
     super({
       ...config,
+      mutationFns: storage
+        ? onlyWhileLeading(leaderElection, config.mutationFns)
+        : config.mutationFns,
       // The library replays only the edits it lists and settles none it doesn't, so when IndexedDB
       // can't be read it sends what the journal holds. Rejecting instead, as the tab starts
       // leading, would fail every edit made in it.
@@ -65,19 +103,29 @@ export class SharedOutboxExecutor extends OfflineExecutor {
             leading.onUnread();
             return storage.journaledKeys();
           }),
+        // An edit still on its way as this tab lost the lead is the next leader's now: what this
+        // one saves about its attempt could land once the next has sent it, and queue it again
+        get: (key) => (leads() ? storage.get(key) : Promise.resolve(storage.lastSeen(key))),
+        set: (key, value) => (leads() ? storage.set(key, value) : Promise.resolve()),
       },
       onLeadershipChange: (isLeader) => {
         config.onLeadershipChange?.(isLeader);
         if (isLeader) leading.onLead();
+        else leading.onLost();
       },
     });
+    this.#leader = leaderElection;
     leading.onLead = () => {
+      // Queued when it last led, and maybe sent by another tab since; the replay lists what's left
+      this.#scheduler.removePendingTransactions(this.#scheduled().map(({ id }) => id));
       // The library replays the outbox itself; this settles what it no longer holds
       void this.#settleSent();
       // The last leader may have sent edits and gone before it said so
       this.#channel?.postMessage(QUEUED);
     };
+    leading.onLost = () => this.#leaveToNextLeader();
     leading.onUnread = () => this.#replayLater();
+    storage?.onFailure(() => void this.#stepDownIfWanted());
     this.#mutationFns = config.mutationFns;
     this.#canSend = config.canSend;
     const { collections } = config;
@@ -89,6 +137,8 @@ export class SharedOutboxExecutor extends OfflineExecutor {
             // once it has landed there
             set: async (key, value) => {
               if (!(await storage.keep(key, value))) this.#channel?.postMessage(QUEUED);
+              // Only the leader can: it removes the edit itself, and after this
+              else if (this.isOfflineEnabled) await storage.set(key, value);
             },
           },
           collections,
@@ -112,8 +162,7 @@ export class SharedOutboxExecutor extends OfflineExecutor {
 
   override createOfflineTransaction(options: CreateOfflineTransactionOptions) {
     const mutationFn = this.#mutationFns[options.mutationFnName];
-    if (this.isOfflineEnabled || !this.#outbox || !mutationFn)
-      return super.createOfflineTransaction(options);
+    if (!this.#outbox || !mutationFn) return super.createOfflineTransaction(options);
     return new OfflineTransactionAPI(
       options,
       mutationFn,
@@ -135,7 +184,22 @@ export class SharedOutboxExecutor extends OfflineExecutor {
   }
 
   override getPendingCount() {
-    return this.isOfflineEnabled ? super.getPendingCount() : this.#unsettled.size;
+    if (!this.isOfflineEnabled) return this.#unsettled.size;
+    // An edit made here is saved before the library lists it
+    return Math.max(super.getPendingCount(), this.#unsettled.size);
+  }
+
+  /** The library starts on no more edits while this is false. */
+  override isOnline() {
+    return !this.#steppingDown && super.isOnline();
+  }
+
+  get #scheduler() {
+    return (this as unknown as ExecutorInternals).scheduler;
+  }
+
+  #scheduled() {
+    return this.#scheduler.getAllPendingTransactions();
   }
 
   /**
@@ -148,11 +212,10 @@ export class SharedOutboxExecutor extends OfflineExecutor {
   }
 
   #takeOffHeld() {
-    const { scheduler } = this as unknown as ExecutorInternals;
-    const held = (scheduler?.getAllPendingTransactions() ?? [])
+    const held = this.#scheduled()
       .filter((transaction) => !this.#canSend(transaction.metadata))
       .map((transaction) => transaction.id);
-    const unqueued = scheduler?.removePendingTransactions(held) ?? [];
+    const unqueued = this.#scheduler.removePendingTransactions(held);
     const shown = [...this.#unsettled].filter(([, { metadata }]) => !this.#canSend(metadata));
     for (const id of new Set([...unqueued, ...shown.map(([id]) => id)])) this.#hide(id);
     // The one being sent stays until its attempt ends; refused, it would go back to the head of
@@ -175,11 +238,29 @@ export class SharedOutboxExecutor extends OfflineExecutor {
     const { id, mutations, metadata } = transaction;
     this.#unsettled.set(id, { mutations, metadata });
     // Saved to the journal as it's called, so the others can read it once they hear
-    const adding = this.#outbox!.add(transaction);
+    const adding = this.#outbox!.add({ ...transaction, createdAt: nextQueueTime() });
     this.#channel?.postMessage(QUEUED);
+    this.#leader?.checkLeader();
     await adding;
-    // Queued as this tab became the leader, after it had read the outbox
     if (this.isOfflineEnabled) this.#pickUp();
+  }
+
+  /** Another tab may still reach the storage this one can't. */
+  async #stepDownIfWanted() {
+    const leader = this.#leader;
+    if (!leader || !this.isOfflineEnabled || !(await leader.isWanted()) || this.#steppingDown)
+      return;
+    this.#steppingDown = true;
+    // The next leader would send it again
+    while (this.getRunningCount() > 0) await wait(HELD_RECHECK_MS);
+    leader.stepDown();
+    this.#steppingDown = false;
+  }
+
+  /** The next leader sends what this tab had queued, and its word on each settles it here. */
+  #leaveToNextLeader() {
+    for (const { id, mutations, metadata, outboxPhase } of this.#scheduled())
+      if (!outboxPhase) this.#unsettled.set(id, { mutations, metadata });
   }
 
   #announce(settlement: Settlement) {
@@ -217,7 +298,7 @@ export class SharedOutboxExecutor extends OfflineExecutor {
     for (const transaction of queued) this.#restore(transaction);
   }
 
-  /** Leading, only edits it made or showed before it led are in `#unsettled`. */
+  /** Leading, only edits it made, or showed before it led, are in `#unsettled`. */
   async #settleSent() {
     const known = [...this.#unsettled.keys()];
     if (known.length === 0) return;
