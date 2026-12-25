@@ -197,6 +197,16 @@ test("an added task lands in the Inbox, placed by the server, and reads back", a
   expect(inbox).toContain(`Buy milk [${id}]`);
 });
 
+test("a due date no calendar has comes back as the tool's error", async () => {
+  const client = await connect(writeToken);
+  const result = await client.callTool({
+    name: "add_task",
+    arguments: { title: "Pay rent", dueDate: "2027-02-30" },
+  });
+  expect(result.isError).toBe(true);
+  expect(textOf(result)).toContain("isn't a real date");
+});
+
 test("someone else's task reads as theirs", async () => {
   const client = await connect(readToken);
   const inbox = textOf(await client.callTool({ name: "get_list", arguments: { listId: "inbox" } }));

@@ -9,7 +9,7 @@ import * as taskShareRepo from "./task-share.repo";
 import * as userRepo from "./user.repo";
 import * as taskEventRepo from "./task-event.repo";
 import { IdTakenError, NotFoundError, StaleUpdateError } from "./errors";
-import { isoDatetime } from "@newtab-todo/shared/iso-schema";
+import { isDueDate, isoDatetime } from "@newtab-todo/shared/iso-schema";
 import { now } from "@newtab-todo/shared/iso";
 import { MAX_SHORT, MAX_TEXT, MAX_TITLE } from "@newtab-todo/shared/field-limits";
 import { limited, limitedId } from "./field-limits";
@@ -53,7 +53,8 @@ const limitedFields = {
   parentId: limitedId,
   title: limited("A task's title", MAX_TITLE),
   description: limited("A task's description", MAX_TEXT),
-  dueDate: limited("A due date", MAX_SHORT),
+  dueDate: (schema: z.ZodString) =>
+    schema.refine(isDueDate, "That due date isn't a real date. Choose another."),
   editedAt: limited("An edit's time", MAX_SHORT),
   completedAt: limited("A completion's time", MAX_SHORT),
 };
