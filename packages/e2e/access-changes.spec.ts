@@ -361,7 +361,8 @@ test.describe("what a list's members and strangers may do to it", () => {
     await apiRequest("DELETE", collaborator(list.id, bob.userId), undefined, alice.token);
     expect(await status("POST", restore, undefined, bob.token)).toBe(404);
     expect(await status("POST", restore, undefined, alice.token)).toBe(200);
-    expect(await status("POST", restore, undefined, alice.token)).toBe(404);
+    // Sent again after a lost answer
+    expect(await status("POST", restore, undefined, alice.token)).toBe(200);
 
     await apiRequest("DELETE", collaborator(list.id, bob.userId), undefined, bob.token);
     expect(await status("POST", restore, undefined, alice.token)).toBe(404);

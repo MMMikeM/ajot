@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vite-plus/test";
+import { sql } from "drizzle-orm";
 import { hoursFromNow } from "@newtab-todo/shared/iso";
 import { db } from "./client";
 import * as categoryRepo from "./category.repo";
@@ -6,6 +7,7 @@ import * as categoryCollaboratorRepo from "./category-collaborator.repo";
 import * as contactRepo from "./contact.repo";
 import {
   categories,
+  categoryCollaborators,
   contacts,
   removedCollaborators,
   removedContacts,
@@ -21,12 +23,24 @@ vi.mock("./client", async () => {
   const { drizzle } = await import("drizzle-orm/node-sqlite");
   const { migrate } = await import("./migrator");
   const { relations } = await import("./schema");
-  const memory = drizzle({ client: new DatabaseSync(":memory:"), relations });
+  const sqlite = new DatabaseSync(":memory:");
+  const memory = drizzle({ client: sqlite, relations });
   await migrate(memory, fileURLToPath(new URL("../../drizzle", import.meta.url)));
-  // One after another, as BEGIN IMMEDIATE runs them
+  const committed = async (run: (tx: typeof memory) => unknown) => {
+    sqlite.exec("BEGIN IMMEDIATE");
+    try {
+      const result = await run(memory);
+      sqlite.exec("COMMIT");
+      return result;
+    } catch (err) {
+      sqlite.exec("ROLLBACK");
+      throw err;
+    }
+  };
+  // One after another: they share this connection, where the server gives each its own
   let last: Promise<unknown> = Promise.resolve();
   const inTransaction = (run: (tx: typeof memory) => unknown) => {
-    const result = last.then(() => run(memory));
+    const result = last.then(() => committed(run));
     last = result.catch(() => {});
     return result;
   };
@@ -297,5 +311,77 @@ describe("restoring someone removed from a list", () => {
     expect(await ids(db.query.removedCollaborators.findMany({ columns: { id: true } }))).toEqual([
       "c1",
     ]);
+  });
+
+  test("replayed after it landed changes nothing, so a lost response doesn't undo the Undo", async () => {
+    await db.insert(categories).values({ id: "list", userId: owner, name: "Groceries" });
+    await db
+      .insert(categoryCollaborators)
+      .values({ id: "c1", categoryId: "list", userId: collaborator });
+    await db
+      .insert(tasks)
+      .values({ id: "theirs", userId: collaborator, categoryId: "list", title: "Milk" });
+    const remove = () =>
+      categoryCollaboratorRepo.remove("list", collaborator, owner, { keepForUndo: true });
+    const restore = () => categoryCollaboratorRepo.restore("list", collaborator, owner);
+
+    await remove();
+    // Its replay leaves what Undo puts back
+    await expect(remove()).rejects.toMatchObject({ status: 404 });
+    await restore();
+
+    await expect(restore()).resolves.toMatchObject({ changed: [] });
+    expect(await collaboratorIds()).toEqual(["c1"]);
+    expect(await db.query.tasks.findFirst({ where: { id: "theirs" } })).toMatchObject({
+      categoryId: "list",
+    });
+  });
+});
+
+describe("adding someone back to a list they were removed from", () => {
+  const addAs = (id: string) =>
+    categoryCollaboratorRepo.add({ id, categoryId: "list", userId: collaborator });
+  const removedIds = () => ids(db.query.removedCollaborators.findMany({ columns: { id: true } }));
+
+  beforeEach(async () => {
+    await db.insert(categories).values({ id: "list", userId: owner, name: "Groceries" });
+    await db.insert(removedCollaborators).values({
+      id: "c1",
+      categoryId: "list",
+      userId: collaborator,
+      addedAt: "then",
+      movedTaskIds: [],
+      unfiledTaskIds: [],
+      removedAt: hoursFromNow(-0.1),
+    });
+  });
+
+  test.each(["INSERT ON category_collaborators", "DELETE ON removed_collaborators"])(
+    "keeps the Undo of their removal when the %s fails",
+    async (write) => {
+      await db.run(
+        sql.raw(`CREATE TRIGGER refuse BEFORE ${write} BEGIN SELECT RAISE(ABORT, 'refused'); END`),
+      );
+      onTestFinished(async () => void (await db.run(sql`DROP TRIGGER refuse`)));
+
+      await expect(addAs("c2")).rejects.toThrow();
+
+      expect(await collaboratorIds()).toEqual([]);
+      expect(await removedIds()).toEqual(["c1"]);
+    },
+  );
+
+  test("drops the Undo of their removal", async () => {
+    await expect(addAs("c2")).resolves.toMatchObject({ added: { id: "c2" } });
+
+    expect(await collaboratorIds()).toEqual(["c2"]);
+    expect(await removedIds()).toEqual([]);
+  });
+
+  test("isn't what an add does that's sent again after they were removed", async () => {
+    await expect(addAs("c1")).resolves.toMatchObject({ added: undefined });
+
+    expect(await collaboratorIds()).toEqual([]);
+    expect(await removedIds()).toEqual(["c1"]);
   });
 });

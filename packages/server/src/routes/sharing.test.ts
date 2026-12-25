@@ -59,6 +59,8 @@ const share = {
   updatedAt: at,
 };
 
+const before = { taskIds: [], listIds: [], tasks: new Map(), lists: new Map() };
+
 const post = (app: typeof taskRoutes | typeof categoryRoutes, path: string, body: object) =>
   app.request(path, {
     method: "POST",
@@ -126,7 +128,7 @@ describe("adding someone to a list", () => {
 
   test("who's already in it tells no one again", async () => {
     vi.mocked(contactRepo.findContactUser).mockResolvedValueOnce(bob);
-    vi.mocked(categoryCollaboratorRepo.add).mockResolvedValueOnce(undefined);
+    vi.mocked(categoryCollaboratorRepo.add).mockResolvedValueOnce({ before, added: undefined });
     const res = await addToList("bob");
     expect(res.status).toBe(200);
     expect(sendNotification).not.toHaveBeenCalled();
@@ -135,10 +137,8 @@ describe("adding someone to a list", () => {
   test("who's a contact adds them and tells them", async () => {
     vi.mocked(contactRepo.findContactUser).mockResolvedValueOnce(bob);
     vi.mocked(categoryCollaboratorRepo.add).mockResolvedValueOnce({
-      id: "cc1",
-      categoryId: "home",
-      userId: "bob",
-      addedAt: at,
+      before,
+      added: { id: "cc1", categoryId: "home", userId: "bob", addedAt: at },
     });
     const res = await addToList("bob");
     expect(res.status).toBe(200);

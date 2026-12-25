@@ -1,7 +1,7 @@
+import { createId } from "@paralleldrive/cuid2";
 import { z } from "@hono/zod-openapi";
 import * as categoryRepo from "../db/category.repo";
 import * as categoryCollaboratorRepo from "../db/category-collaborator.repo";
-import * as reachRepo from "../db/reach.repo";
 import { requireList } from "./task-users";
 import { sendReachChanges } from "./reach";
 import * as userRepo from "../db/user.repo";
@@ -11,10 +11,12 @@ import { authed, authedRoute } from "../middleware";
 import { broadcast } from "../broadcast";
 import { sendNotification, getUserName } from "../notify";
 import { jsonBody } from "./crud";
-import { MAX_USERNAME } from "@newtab-todo/shared/field-limits";
+import { MAX_ID, MAX_USERNAME } from "@newtab-todo/shared/field-limits";
 import { limitSharing } from "../rate-limit";
 
+// The client picks the id, so an add it sends again is known for the one it already made
 const collaboratorSchema = z.object({
+  id: z.string().min(1).max(MAX_ID).default(createId),
   username: z.string().min(1, "Choose someone to share with.").max(MAX_USERNAME, ONLY_CONTACTS),
 });
 const collaboratorIdSchema = z.object({ userId: z.string() });
@@ -130,7 +132,7 @@ export const categoryRoutes = authed()
     async (c) => {
       const { id } = c.req.param();
       const userId = c.get("userId");
-      const { username } = c.req.valid("json");
+      const { id: collaboratorId, username } = c.req.valid("json");
 
       limitSharing(userId);
       const [cat, targetUser, actorName] = await Promise.all([
@@ -140,8 +142,11 @@ export const categoryRoutes = authed()
       ]);
       if (!targetUser) throw new BadRequestError(ONLY_CONTACTS);
 
-      const before = await reachRepo.read({ listIds: [id] });
-      const added = await categoryCollaboratorRepo.add(id, targetUser.id);
+      const { before, added } = await categoryCollaboratorRepo.add({
+        id: collaboratorId,
+        categoryId: id,
+        userId: targetUser.id,
+      });
       if (!added) return c.json(targetUser, 200);
       await sendReachChanges(c, before);
 

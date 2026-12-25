@@ -1,6 +1,5 @@
 import { and, eq, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
-import { createId } from "@paralleldrive/cuid2";
-import { db, inTransaction, type Transaction } from "./client";
+import { inTransaction, type Transaction } from "./client";
 import { categoryCollaborators, removedCollaborators, tasks, taskShares } from "./schema";
 import { NotFoundError } from "./errors";
 import { now } from "@newtab-todo/shared/iso";
@@ -12,20 +11,35 @@ type Membership = { categoryId: string; userId: string };
 
 type Leaving = Membership & { movedTaskIds: string[]; unfiledTaskIds: string[] };
 
-/** Adding someone afresh drops the Undo of their removal, which would move their tasks again. */
-export const add = async (categoryId: string, userId: string) => {
-  await db
-    .delete(removedCollaborators)
-    .where(
-      and(eq(removedCollaborators.categoryId, categoryId), eq(removedCollaborators.userId, userId)),
-    );
-  const rows = await db
-    .insert(categoryCollaborators)
-    .values({ id: createId(), categoryId, userId })
-    .onConflictDoNothing()
-    .returning();
-  return rows.at(0);
-};
+/**
+ * Adding someone afresh drops the Undo of their removal, which would move their tasks again. An
+ * add sent again after a lost answer changes nothing, even if they've been removed since: that
+ * record still has the id the add gave them.
+ */
+export const add = async ({ id, categoryId, userId }: Membership & { id: string }) =>
+  inTransaction(async (tx) => {
+    const before = await reachRepo.read({ listIds: [categoryId] }, tx);
+    const removedSince = await tx.query.removedCollaborators.findFirst({
+      where: { id, categoryId, userId },
+      columns: { id: true },
+    });
+    if (removedSince) return { before, added: undefined };
+    const [added] = await tx
+      .insert(categoryCollaborators)
+      .values({ id, categoryId, userId })
+      .onConflictDoNothing()
+      .returning();
+    if (added)
+      await tx
+        .delete(removedCollaborators)
+        .where(
+          and(
+            eq(removedCollaborators.categoryId, categoryId),
+            eq(removedCollaborators.userId, userId),
+          ),
+        );
+    return { before, added };
+  });
 
 /**
  * Whoever leaves a list can't see it any more, so their tasks in it go to their Inbox, hidden ones
@@ -164,12 +178,20 @@ export const remove = async (
     return { before, left: left! };
   });
 
+/** A replay after a lost response finds them already back and changes nothing. */
 export const restore = async (categoryId: string, userId: string, by: string) =>
   inTransaction(async (tx) => {
     const record = await tx.query.removedCollaborators.findFirst({
       where: { categoryId, userId, removedAt: { gte: undoableSince() } },
     });
-    if (!record) throw new NotFoundError("removed collaborator");
+    if (!record) {
+      const member = await tx.query.categoryCollaborators.findFirst({
+        where: { categoryId, userId },
+        columns: { id: true },
+      });
+      if (!member) throw new NotFoundError("removed collaborator");
+      return { before: await reachRepo.read({}, tx), changed: [] };
+    }
     const leaving = {
       categoryId,
       userId,
