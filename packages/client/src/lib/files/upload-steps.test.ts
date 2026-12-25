@@ -8,7 +8,8 @@ import {
   nextStep,
 } from "~/lib/files/upload-steps";
 
-const NOW = 1_000_000;
+const NOW = 1_000_000_000;
+const DAY = 24 * 60 * 60_000;
 
 const upload = (fields: Partial<Upload> = {}): Upload => ({
   row: {
@@ -46,12 +47,56 @@ describe("nextStep", () => {
 });
 
 describe("afterAnswer", () => {
-  test("a task the server doesn't have yet retries, remembering since when", () => {
-    const next = after(upload(), "insert", 404) as Upload;
+  test("a task the server doesn't have yet is asked for again within a second, however often the upload failed before", () => {
+    const next = after(upload({ attempts: 9 }), "insert", 404) as Upload;
     expect(next.failed).toBeUndefined();
-    expect(next.retryAt).toBeGreaterThan(NOW);
     expect(next.taskMissingSince).toBe(NOW);
-    expect((after(next, "insert", 404) as Upload).taskMissingSince).toBe(NOW);
+    expect(next.retryAt).toBeGreaterThan(NOW);
+    expect(next.retryAt).toBeLessThanOrEqual(NOW + 1_000);
+  });
+
+  test("a task that stays missing is asked for less and less often, but never less than hourly", () => {
+    const missingFor = (ms: number) =>
+      after(upload({ taskMissingSince: NOW - ms }), "insert", 404) as Upload;
+    expect(missingFor(30_000)).toMatchObject({
+      taskMissingSince: NOW - 30_000,
+      retryAt: NOW + 30_000,
+    });
+    expect(missingFor(7 * DAY).retryAt).toBe(NOW + 60 * 60_000);
+  });
+
+  test("a deleted task or file keeps the bytes for its Undo, asking again soon", () => {
+    for (const request of ["insert", "upload-url", "complete"] as const) {
+      const next = after(upload({ posted: request !== "insert" }), request, 410) as Upload;
+      expect(next.goneSince, request).toBe(NOW);
+      expect(next.retryAt, request).toBeLessThanOrEqual(NOW + 1_000);
+      expect(next.failed, request).toBeUndefined();
+    }
+  });
+
+  test("it's let go only when the server still says so once Undo can't bring it back", () => {
+    const goneFor = (ms: number) => upload({ posted: true, goneSince: NOW - ms });
+    expect(after(goneFor(KEEP_DELETED_MS - 1), "upload-url", 410)).toMatchObject({
+      goneSince: NOW - KEEP_DELETED_MS + 1,
+    });
+    expect(after(goneFor(KEEP_DELETED_MS), "upload-url", 0)).toMatchObject({ posted: true });
+    expect(after(goneFor(KEEP_DELETED_MS), "upload-url", 200)).toMatchObject({
+      goneSince: undefined,
+    });
+    expect(after(goneFor(KEEP_DELETED_MS), "upload-url", 410)).toBe("discarded");
+  });
+
+  test("Undo of a delete the server has purged keeps the file, and says why it can't go", () => {
+    const next = after(upload({ posted: true, serverDeleted: true }), "restore", 410) as Upload;
+    expect(next.failed).toBe("answered 410");
+  });
+
+  test("unreachable, it tries at each of the backgrounds' 5-minute alarms; refused by a failing server, hourly", () => {
+    const failing = upload({ attempts: 20 });
+    expect((after(failing, "insert", 0) as Upload).retryAt).toBeLessThan(NOW + 5 * 60_000);
+    expect((after(failing, "insert", 503) as Upload).retryAt).toBe(NOW + 60 * 60_000);
+    // The whole file goes again each time
+    expect((after(failing, "put", 0) as Upload).retryAt).toBe(NOW + 60 * 60_000);
   });
 
   test("a route this server doesn't have (501) retries with the bytes kept, so an older server catches up", () => {

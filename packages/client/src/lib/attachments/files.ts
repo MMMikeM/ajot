@@ -71,8 +71,10 @@ const fetchBlob = async (id: string, variant: Variant) => {
   const res = await getFromBucket(url);
   if (!res.ok) return undefined;
   const blob = await res.blob();
+  // Signing out while it loaded deleted what the account had saved, so this mustn't add to it.
   // Shown all the same when it can't be kept, such as with storage full
-  await saveBlob(id, variant, blob, userId).catch(console.error);
+  if (getSignedInUserId() === userId)
+    await saveBlob(id, variant, blob, userId).catch(console.error);
   return blob;
 };
 

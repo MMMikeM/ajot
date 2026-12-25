@@ -6,7 +6,7 @@ import { API_PORT, PREVIEW_PORT, S3_URL } from "./helpers/stack";
 // against the built extension and the production build. Both run in Chromium, so one project.
 export default defineConfig({
   ...base,
-  testMatch: ["extension.spec.ts", "pwa-background.spec.ts"],
+  testMatch: ["extension.spec.ts", "extension-uploads.spec.ts", "pwa-background.spec.ts"],
   testIgnore: undefined,
   projects: base.projects?.filter((project) => project.name === "desktop"),
   // What these test: the main suite blocks it

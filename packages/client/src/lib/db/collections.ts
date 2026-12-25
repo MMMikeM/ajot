@@ -175,8 +175,10 @@ async function makeCollections() {
           if (!res.ok) throw new ApiError(status, "/api/attachments");
           const rows = await res.json();
           // A fresh list: save the thumbnails it shows and let go of what it no longer does
-          const session = { token, serverUrl: getServerUrl(), userId: getSignedInUserId() };
-          void syncFiles({ session, rows, fetchedAt });
+          const userId = getSignedInUserId();
+          const session = { token, serverUrl: getServerUrl(), userId };
+          const stillSignedIn = () => getSignedInUserId() === userId;
+          void syncFiles({ session, stillSignedIn, rows, fetchedAt });
           return rows;
         },
         queryClient,

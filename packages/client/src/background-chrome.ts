@@ -92,8 +92,8 @@ const sendWaitingNow = () => retryWaitingNow().catch(console.error).then(sendQue
 
 setupContextMenu();
 prewarmPeriodically(() => void sendQueued());
-// Whatever woke this worker, uploads that were waiting for it go now
-void sendWaitingNow();
+// Whatever woke this worker, uploads that are due go now
+void sendQueued();
 ext.runtime.onInstalled.addListener(() => {
   void queueReconcile();
   void prewarmSnapshot();
@@ -101,6 +101,7 @@ ext.runtime.onInstalled.addListener(() => {
 ext.runtime.onStartup.addListener(() => {
   void queueReconcile();
   void prewarmSnapshot();
+  void sendWaitingNow();
 });
 // On the storage write itself: the sign-in's runtime message can arrive before it lands
 ext.storage.onChanged.addListener((changes, area) => {

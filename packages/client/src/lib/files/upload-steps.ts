@@ -1,8 +1,18 @@
 import type { Upload } from "~/lib/files/store";
 
-/** Long enough that the Undo toast, at most 8 s, has closed. */
-export const KEEP_DELETED_MS = 60_000;
+/**
+ * How long a file stays once it, or its task, is deleted here or on the server, for an Undo. Far
+ * longer than a toast shows: its time stops while the page is hidden, and an Undo made offline
+ * waits in its device's outbox.
+ */
+export const KEEP_DELETED_MS = 24 * 60 * 60_000;
 const MAX_BACKOFF_MS = 60 * 60_000;
+/**
+ * Just under the 5 minutes between the backgrounds' alarms, so each one tries again: Chrome's
+ * worker isn't told when the network is back.
+ */
+const MAX_UNREACHED_BACKOFF_MS = 4 * 60_000;
+const FIRST_WAIT_MS = 500;
 export const TASK_MISSING_HINT_MS = 24 * 60 * 60_000;
 export const CHANGED_WHILE_UPLOADING = "The file changed while uploading.";
 
@@ -35,18 +45,31 @@ export type Request = Exclude<Step, "upload" | "drop"> | "upload-url" | "put" | 
 
 export type Outcome =
   | { next: Upload | "uploaded" }
-  /** Deleted on the server, the attachment or its task, by whoever may: nothing left to send. */
+  /** Deleted on the server, the attachment or its task, for longer than an Undo may take. */
   | { next: "discarded" }
   /** The session expired: nothing more is sent until someone signs in. */
   | { next: "signed-out" };
 
-const backoff = (upload: Upload, now: number): Upload => ({
+const backoff = (upload: Upload, now: number, maxMs = MAX_BACKOFF_MS): Upload => ({
   ...upload,
   attempts: upload.attempts + 1,
-  retryAt: now + Math.min(5_000 * 2 ** upload.attempts, MAX_BACKOFF_MS),
+  retryAt: now + Math.min(5_000 * 2 ** upload.attempts, maxMs),
 });
 
 const ready = (upload: Upload): Upload => ({ ...upload, attempts: 0, retryAt: 0 });
+
+/**
+ * When to ask again for something the server doesn't have: after as long as it's been missing.
+ * Most often an add or an Undo is moments behind in the outbox, which uploads don't wait for.
+ */
+const askAgainAt = (missingSince: number, now: number) =>
+  now + Math.min(Math.max(now - missingSince, FIRST_WAIT_MS), MAX_BACKOFF_MS);
+
+const whileGone = (upload: Upload, now: number): Outcome => {
+  const goneSince = upload.goneSince ?? now;
+  if (now - goneSince >= KEEP_DELETED_MS) return { next: "discarded" };
+  return { next: { ...ready(upload), goneSince, retryAt: askAgainAt(goneSince, now) } };
+};
 
 const fail = (upload: Upload, reason = "The server refused it."): Upload => ({
   ...upload,
@@ -67,18 +90,29 @@ export const afterAnswer = (
 ): Outcome => {
   const { status } = answer;
   if (status === 401) return { next: "signed-out" };
-  if (status === 410 && request !== "delete") return { next: "discarded" };
+  // A restore is only refused once the purge has taken the file: this device's copy is the last
+  if (status === 410 && request !== "delete" && request !== "restore")
+    return whileGone(upload, now);
   const ok = status >= 200 && status < 300;
   switch (request) {
     case "insert":
-      if (ok) return { next: { ...ready(upload), posted: true, taskMissingSince: undefined } };
-      if (status === 404)
+      if (ok)
         return {
-          next: { ...backoff(upload, now), taskMissingSince: upload.taskMissingSince ?? now },
+          next: {
+            ...ready(upload),
+            posted: true,
+            taskMissingSince: undefined,
+            goneSince: undefined,
+          },
         };
+      if (status === 404) {
+        const taskMissingSince = upload.taskMissingSince ?? now;
+        const retryAt = askAgainAt(taskMissingSince, now);
+        return { next: { ...ready(upload), taskMissingSince, retryAt } };
+      }
       break;
     case "upload-url":
-      if (ok || status === 409) return { next: upload };
+      if (ok || status === 409) return { next: { ...upload, goneSince: undefined } };
       // The purge removed the row, which never finished: create it again
       if (status === 404) return { next: { ...ready(upload), posted: false } };
       break;
@@ -108,7 +142,8 @@ export const afterAnswer = (
         return { next: { ...ready(upload), posted: false, serverDeleted: false } };
       break;
   }
-  if (isTransient(answer)) return { next: backoff(upload, now) };
+  if (isTransient(answer))
+    return { next: backoff(upload, now, status === 0 ? MAX_UNREACHED_BACKOFF_MS : undefined) };
   // A refusal of the user's own delete leaves nothing to do but let the entry go
   if (request === "delete") return { next: { ...upload, serverDeleted: true } };
   return { next: fail(upload, answer.error) };

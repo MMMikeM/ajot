@@ -1,7 +1,13 @@
 import { apiClient, succeeded, type SignedInSession } from "~/lib/api-client";
 import { getFromBucket } from "~/lib/files/bucket";
 import { planEviction } from "~/lib/files/evict-plan";
-import { deleteBlobs, markSeen, readBlobMetas, saveBlob } from "~/lib/files/store";
+import {
+  deleteBlobs,
+  forgetSavedFiles,
+  markSeen,
+  readBlobMetas,
+  saveBlob,
+} from "~/lib/files/store";
 import { withLock } from "~/lib/locks";
 
 const LOCK = "ajot-files";
@@ -16,6 +22,8 @@ type Row = { id: string; hasThumb: boolean; uploadedAt: string | null };
 /** What a run works from: the attachments a list showed, and whether it came fresh from the server. */
 export type FilesRun = {
   session: SignedInSession;
+  /** Whether the session's account is still the one signed in here, however long the run takes. */
+  stillSignedIn: () => boolean | Promise<boolean>;
   rows: Row[];
   /** When the list was fetched, given only for a 200; without it nothing is evicted. */
   fetchedAt?: number;
@@ -37,7 +45,10 @@ const budgetBytes = async () => {
   }
 };
 
-const saveThumbnails = async ({ session, rows }: FilesRun, saved: ReadonlySet<string>) => {
+const saveThumbnails = async (
+  { session, stillSignedIn, rows }: FilesRun,
+  saved: ReadonlySet<string>,
+) => {
   if (!session.userId) return;
   const missing = rows
     .filter((row) => row.uploadedAt && row.hasThumb && !saved.has(`${row.id}:thumb`))
@@ -54,7 +65,10 @@ const saveThumbnails = async ({ session, rows }: FilesRun, saved: ReadonlySet<st
     for (const { id, url } of urls) {
       try {
         const res = await getFromBucket(url);
-        if (res.ok) await saveBlob(id, "thumb", await res.blob(), session.userId);
+        if (!res.ok) continue;
+        await saveBlob(id, "thumb", await res.blob(), session.userId);
+        // Asked after the save: signing out deletes only what was there before it
+        if (!(await stillSignedIn())) return await forgetSavedFiles(session.userId);
       } catch (err) {
         console.error("[files] couldn't save a thumbnail:", err);
       }
@@ -63,12 +77,13 @@ const saveThumbnails = async ({ session, rows }: FilesRun, saved: ReadonlySet<st
 };
 
 const runOnce = async (run: FilesRun) => {
+  if (!(await run.stillSignedIn())) return;
   const now = Date.now();
   const ids = new Set(run.rows.map((row) => row.id));
   if (run.fetchedAt !== undefined) await markSeen(ids, now);
   const before = await readBlobMetas();
   await saveThumbnails(run, new Set(before.map((blob) => blob.key)));
-  if (run.fetchedAt === undefined || !run.session.userId) return;
+  if (run.fetchedAt === undefined || !run.session.userId || !(await run.stillSignedIn())) return;
   const evict = planEviction({
     blobs: await readBlobMetas(),
     list: { userId: run.session.userId, ids, fetchedAt: run.fetchedAt },

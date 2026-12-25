@@ -2,10 +2,11 @@ import { getAuthToken, subscribeAuthToken } from "~/lib/auth/token";
 import { getSignedInUserId } from "~/lib/auth/current-user";
 import { getServerUrl } from "~/lib/server-url";
 import { getBuildTarget } from "~/lib/build-target";
-import { attachmentsCollection } from "~/lib/db/collections";
+import { attachmentsCollection, tasksCollection } from "~/lib/db/collections";
 import { retryWaitingNow, subscribeUploads } from "~/lib/files/store";
 import { queueFile, type Refusal } from "~/lib/files/attach";
 import { createUploadSender } from "~/lib/files/sender";
+import { tasksChanged } from "~/lib/files/uploads";
 import { refreshAttachmentsConfig } from "~/lib/attachments/config";
 import type { Attachment } from "~/lib/types";
 import { whenIdle } from "~/lib/when-idle";
@@ -67,6 +68,22 @@ export const attachFiles = async (taskId: string, files: File[], maxBytes: numbe
 // Opening the app or reconnecting is the chance a backoff was waiting for, however long it had left
 const sendWaitingNow = () => retryWaitingNow().catch(console.error).then(sendUploads);
 
+// A file can be sent before its task's add or Undo, which goes from the outbox. The uploads this
+// makes due are sent by the listener on every change to them (initAttachments).
+const watchTasks = () =>
+  tasksCollection.subscribeChanges(
+    (changes) => {
+      const isUnsent = (change: (typeof changes)[number]) => change.value.$hasPendingWrites;
+      const back = changes.filter((change) => change.type === "insert" && isUnsent(change));
+      const landed = changes.filter((change) => change.type !== "delete" && !isUnsent(change));
+      if (back.length === 0 && landed.length === 0) return;
+      const ids = (of: typeof changes) => new Set(of.map((change) => change.value.id));
+      tasksChanged({ back: ids(back), landed: ids(landed) }).catch(console.error);
+    },
+    // Left out, the first change to each row arrives as an insert, so an edit would pass for an Undo
+    { includeInitialState: false },
+  );
+
 // Asks the browser not to clear this origin's storage under pressure, which would take the saved
 // files and a waiting upload's only copy with it. The extensions' storage isn't cleared that way.
 const keepStorage = () => {
@@ -85,6 +102,7 @@ export const initAttachments = () => {
     // Another tab's change, such as one that closed mid-upload, is this tab's to send. Its own
     // drain's changes call this too, which costs one run that finds nothing due.
     subscribeUploads(() => void sendUploads());
+    watchTasks();
   });
   addEventListener("online", () => void sendWaitingNow());
   subscribeAuthToken(() => {

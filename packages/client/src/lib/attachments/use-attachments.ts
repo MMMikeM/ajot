@@ -52,7 +52,8 @@ export const useAttachments = (taskId: string): AttachmentItem[] => {
   const online = useDeviceOnline();
   // Only for the day-long "waiting for its task" hint, so the time the sheet opened will do
   const [now] = useState(Date.now);
-  const forTask = uploads.filter((u) => u.row.taskId === taskId);
+  // One the server has deleted is kept only in case it's brought back, so the server's rows decide
+  const forTask = uploads.filter((u) => u.row.taskId === taskId && u.goneSince === undefined);
   // This device's entry knows more than the server's row until it's uploaded
   const queuedIds = new Set(forTask.map((u) => u.row.id));
   return [

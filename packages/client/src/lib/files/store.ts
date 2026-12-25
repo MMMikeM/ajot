@@ -59,6 +59,8 @@ export type Upload = {
   sizeMismatches: number;
   /** Since when `POST /` has found no task: its create may still be in a closed tab's outbox. */
   taskMissingSince?: number;
+  /** Since when the server has had it, or its task, deleted: an Undo may still bring it back. */
+  goneSince?: number;
 };
 
 export const blobKey = (id: string, variant: Variant) => `${id}:${variant}`;
@@ -115,20 +117,17 @@ export const addUpload = async (upload: Upload, blobs: Partial<Record<Variant, B
   announce();
 };
 
-/**
- * Makes every upload still waiting on its backoff due now: the wait was for a network that has
- * just come back, or for a page that has just opened.
- */
-export const retryWaitingNow = async () => {
+/** Changes each upload as `change` says, in one transaction; undefined leaves one as it is. */
+export const updateUploads = async (change: (upload: Upload) => Upload | undefined) => {
   let changed = false;
   await write((tx) => {
     const request = tx.objectStore(UPLOADS).openCursor();
     request.onsuccess = () => {
       const cursor = request.result;
       if (!cursor) return;
-      const upload = cursor.value as Upload;
-      if (upload.failed === undefined && upload.retryAt > 0) {
-        cursor.update({ ...upload, retryAt: 0 });
+      const next = change(cursor.value as Upload);
+      if (next) {
+        cursor.update(next);
         changed = true;
       }
       cursor.continue();
@@ -136,6 +135,15 @@ export const retryWaitingNow = async () => {
   });
   if (changed) announce();
 };
+
+/**
+ * Makes every upload still waiting on its backoff due now: the wait was for a network that has
+ * just come back, or for a page that has just opened.
+ */
+export const retryWaitingNow = () =>
+  updateUploads((upload) =>
+    upload.failed === undefined && upload.retryAt > 0 ? { ...upload, retryAt: 0 } : undefined,
+  );
 
 export const readUploads = () =>
   inTransaction("readonly", (tx) => resultOf<Upload[]>(tx.objectStore(UPLOADS).getAll())).then(

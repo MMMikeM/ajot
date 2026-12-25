@@ -29,7 +29,12 @@ const saveRows = async (getSession: GetSession, rows: PushRows) => {
 };
 
 /** What a run saved: the session it ran for, and its attachments list when that answered 200. */
-export type PrewarmRun = { session: SignedInSession; attachments?: unknown; startedAt: number };
+export type PrewarmRun = {
+  session: SignedInSession;
+  stillSignedIn: () => Promise<boolean>;
+  attachments?: unknown;
+  startedAt: number;
+};
 
 /** `arrived` collects the rows pushed during the fetch, whose lists may be too old to have them. */
 const prewarmOnce = async (
@@ -63,7 +68,12 @@ const prewarmOnce = async (
       [OWNER_KEY, owner],
     ];
   });
-  return { session, attachments: lists.find(([key]) => key === "attachments")?.[1], startedAt };
+  return {
+    session,
+    stillSignedIn: async () => (await getSession())?.userId === session.userId,
+    attachments: lists.find(([key]) => key === "attachments")?.[1],
+    startedAt,
+  };
 };
 
 /**
@@ -99,8 +109,14 @@ export const createPrewarm = (getSession: GetSession) => {
 };
 
 /** The file job's view of a run: a list that answered 200 counts as fresh. */
-export const filesRunOf = ({ session, attachments, startedAt }: PrewarmRun): FilesRun => ({
+export const filesRunOf = ({
   session,
+  stillSignedIn,
+  attachments,
+  startedAt,
+}: PrewarmRun): FilesRun => ({
+  session,
+  stillSignedIn,
   rows: rowsOf(attachments),
   ...(attachments !== undefined && { fetchedAt: startedAt }),
 });

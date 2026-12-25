@@ -50,7 +50,10 @@ export const dispatchSync = (context: BrowserContext, origin: string, tag: strin
     });
   });
 
-/** A text file queued for `taskId` as a page that then closed leaves it, in `ajot-files`. */
+/**
+ * A text file queued for `taskId` as a page that then closed leaves it, in `ajot-files`; with
+ * `retryAt`, one waiting until then after a failed send.
+ */
 export const queueUpload = (
   worker: Worker,
   {
@@ -58,10 +61,11 @@ export const queueUpload = (
     taskId,
     uploaderId,
     text,
-  }: { id: string; taskId: string; uploaderId: string; text: string },
+    retryAt = 0,
+  }: { id: string; taskId: string; uploaderId: string; text: string; retryAt?: number },
 ) =>
   worker.evaluate(
-    ({ id, taskId, uploaderId, text }) =>
+    ({ id, taskId, uploaderId, text, retryAt }) =>
       new Promise<void>((done, fail) => {
         const open = indexedDB.open("ajot-files", 1);
         // As lib/files/store.ts creates it
@@ -95,8 +99,8 @@ export const queueUpload = (
               uploaderId,
               posted: false,
               serverDeleted: false,
-              attempts: 0,
-              retryAt: 0,
+              attempts: retryAt ? 1 : 0,
+              retryAt,
               sizeMismatches: 0,
             },
             id,
@@ -108,7 +112,7 @@ export const queueUpload = (
           tx.onerror = () => fail(tx.error);
         };
       }),
-    { id, taskId, uploaderId, text },
+    { id, taskId, uploaderId, text, retryAt },
   );
 
 /** Empties the lists saved for opening offline, as a fresh install has none. */

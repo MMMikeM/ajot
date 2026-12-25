@@ -8,7 +8,13 @@ import {
   type SignedInSession,
 } from "~/lib/api-client";
 import { putToBucket } from "~/lib/files/bucket";
-import { changeUpload, readBlobs, readUploads, type Upload } from "~/lib/files/store";
+import {
+  changeUpload,
+  readBlobs,
+  readUploads,
+  updateUploads,
+  type Upload,
+} from "~/lib/files/store";
 import {
   afterAnswer,
   dueAt,
@@ -162,9 +168,32 @@ export const drainUploads = (session: SignedInSession, given: Partial<DrainDeps>
  */
 export const uploadsAwaitRetry = async (userId: string) =>
   (await readUploads()).some((upload) => {
-    if (upload.uploaderId !== userId || upload.attempts === 0) return false;
+    if (upload.uploaderId !== userId || upload.retryAt === 0) return false;
     const step = nextStep(upload, Number.POSITIVE_INFINITY);
     return step !== undefined && step !== "drop";
+  });
+
+/**
+ * What a page's list of tasks says about the uploads waiting for them. Those of one that has
+ * `landed`, so the server has it as the page does, go now; one put `back` on screen, by an Undo
+ * not sent yet, keeps its files from being let go.
+ */
+export const tasksChanged = ({
+  back,
+  landed,
+}: {
+  back: ReadonlySet<string>;
+  landed: ReadonlySet<string>;
+}) =>
+  updateUploads((upload) => {
+    const { taskId } = upload.row;
+    if (upload.taskMissingSince === undefined && upload.goneSince === undefined) return undefined;
+    if (!back.has(taskId) && !landed.has(taskId)) return undefined;
+    return {
+      ...upload,
+      ...(back.has(taskId) && { goneSince: undefined }),
+      ...(landed.has(taskId) && { taskMissingSince: undefined, retryAt: 0 }),
+    };
   });
 
 /** Kept until Undo can't bring it back; a DELETE goes first if the server has its row. */

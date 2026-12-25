@@ -5,6 +5,7 @@ import { now } from "@newtab-todo/shared/iso";
 import { addUpload, forgetSavedFiles, readBlob, readBlobMetas, saveBlob } from "~/lib/files/store";
 
 const SESSION = { token: "tok", serverUrl: "https://ajot.test", userId: "me" };
+const stillSignedIn = async () => true;
 const uploaded = (id: string) => ({ id, hasThumb: true, uploadedAt: "2026-10-29T00:00:00.000Z" });
 
 beforeEach(() => {
@@ -25,14 +26,50 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 test("saves the thumbnail of each uploaded attachment it doesn't have", async () => {
-  await syncFiles({ session: SESSION, rows: [uploaded("a1")] });
+  await syncFiles({ session: SESSION, stillSignedIn, rows: [uploaded("a1")] });
   expect(await readBlob("a1", "thumb")).toMatchObject({ userId: "me", pinned: false });
+});
+
+test("signing out while it runs leaves none of the account's thumbnails", async () => {
+  await saveBlob("theirs", "file", new Blob(["x"]), "them");
+  let signedIn = true;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.pathname === "/api/attachments/urls")
+        return Response.json(
+          ["a1", "a2", "a3"].map((id) => ({ id, url: `https://bucket.test/t/${id}` })),
+        );
+      if (url.pathname === "/t/a2") {
+        signedIn = false;
+        await forgetSavedFiles("me");
+      }
+      return new Response(new Blob(["thumb"], { type: "image/jpeg" }));
+    }),
+  );
+  const run = {
+    session: SESSION,
+    rows: ["a1", "a2", "a3"].map(uploaded),
+    fetchedAt: Date.now() + 1,
+    stillSignedIn: async () => signedIn,
+  };
+  await syncFiles(run);
+  expect((await readBlobMetas()).map((meta) => meta.key)).toEqual(["theirs:file"]);
+  // Another run that was waiting for this one when they signed out
+  await syncFiles(run);
+  expect((await readBlobMetas()).map((meta) => meta.key)).toEqual(["theirs:file"]);
 });
 
 test("with a fresh list, another account's files go and the list's are stamped seen", async () => {
   await saveBlob("theirs", "file", new Blob(["x"]), "them");
   await saveBlob("a1", "thumb", new Blob(["t"]), "me");
-  await syncFiles({ session: SESSION, rows: [uploaded("a1")], fetchedAt: Date.now() + 1 });
+  await syncFiles({
+    session: SESSION,
+    stillSignedIn,
+    rows: [uploaded("a1")],
+    fetchedAt: Date.now() + 1,
+  });
   const metas = await readBlobMetas();
   expect(metas.map((meta) => meta.key)).toEqual(["a1:thumb"]);
   expect(metas[0]?.seenAt).toBeGreaterThan(0);
@@ -40,7 +77,7 @@ test("with a fresh list, another account's files go and the list's are stamped s
 
 test("without a fresh list nothing is evicted", async () => {
   await saveBlob("theirs", "file", new Blob(["x"]), "them");
-  await syncFiles({ session: SESSION, rows: [] });
+  await syncFiles({ session: SESSION, stillSignedIn, rows: [] });
   expect(await readBlob("theirs", "file")).toBeDefined();
 });
 

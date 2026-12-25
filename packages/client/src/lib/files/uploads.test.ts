@@ -2,9 +2,11 @@ import "fake-indexeddb/auto";
 import { now as stamp } from "@newtab-todo/shared/iso";
 import { beforeEach, describe, expect, test } from "vite-plus/test";
 import { addUpload, readBlob, readUploads, retryWaitingNow, type Upload } from "~/lib/files/store";
+import { KEEP_DELETED_MS } from "~/lib/files/upload-steps";
 import {
   deleteUpload,
   drainUploads,
+  tasksChanged,
   undoDeleteUpload,
   uploadsAwaitRetry,
   type DrainDeps,
@@ -49,7 +51,7 @@ const server = (handlers: Record<string, Handler>) => {
   return { sent, fetch };
 };
 
-let now = 1_000_000;
+let now = 1_000_000_000;
 const deps = (fetch: DrainDeps["fetch"]): DrainDeps => ({
   fetch,
   locks: { request: (async (_name: string, run: () => unknown) => run()) as never },
@@ -75,11 +77,11 @@ const happyPath = (seen: Record<string, unknown> = {}): Record<string, Handler> 
 
 beforeEach(() => {
   indexedDB.deleteDatabase("ajot-files");
-  now = 1_000_000;
+  now = 1_000_000_000;
 });
 
 describe("drainUploads", () => {
-  test("an attachment deleted on the server meanwhile is let go, bytes and all", async () => {
+  const uploadDeletedOnServer = async () => {
     await addUpload(entry("a1", { posted: true }), {
       file: new Blob(["abc"]),
       thumb: new Blob(["tt"]),
@@ -87,7 +89,28 @@ describe("drainUploads", () => {
     const { fetch } = server({
       ...happyPath(),
       "POST /api/attachments/upload-url": () =>
-        Response.json({ error: "That file was deleted." }, { status: 410 }),
+        Response.json({ error: "That task was deleted." }, { status: 410 }),
+    });
+    return drainUploads(SESSION, deps(fetch));
+  };
+
+  test("a task deleted while its file uploads, then brought back by Undo, still gets the file", async () => {
+    const retryAt = await uploadDeletedOnServer();
+    expect(await readBlob("a1", "file")).toMatchObject({ pinned: true });
+    now = retryAt!;
+    const { sent, fetch } = server(happyPath());
+    await drainUploads(SESSION, deps(fetch));
+    expect(sent.at(-1)).toBe("POST /api/attachments/complete");
+    expect(await readUploads()).toEqual([]);
+  });
+
+  test("one deleted on the server for good is let go, bytes and all", async () => {
+    await uploadDeletedOnServer();
+    now += KEEP_DELETED_MS;
+    const { fetch } = server({
+      ...happyPath(),
+      "POST /api/attachments/upload-url": () =>
+        Response.json({ error: "That task was deleted." }, { status: 410 }),
     });
     await drainUploads(SESSION, deps(fetch));
     expect(await readUploads()).toEqual([]);
@@ -174,8 +197,11 @@ describe("drainUploads", () => {
     await addUpload(entry("a1"), { file: new Blob(["abc"]) });
     await deleteUpload("a1", now);
     const { sent, fetch } = server(happyPath());
+    // The toast's time stops while the page is hidden, so its Undo can be pressed much later
+    now += 60 * 60_000;
     expect(await drainUploads(SESSION, deps(fetch))).toBeGreaterThan(now);
-    now += 60_000;
+    expect(await readBlob("a1", "file")).toBeDefined();
+    now += KEEP_DELETED_MS;
     await drainUploads(SESSION, deps(fetch));
     expect(sent).toEqual([]);
     expect(await readUploads()).toEqual([]);
@@ -218,11 +244,49 @@ describe("uploadsAwaitRetry", () => {
     expect(await uploadsAwaitRetry("u2")).toBe(false);
   });
 
+  test("one waiting for its task to reach the server does too", async () => {
+    await addUpload(entry("a1"), { file: new Blob(["abc"]) });
+    const { fetch } = server({
+      "POST /api/attachments": () => Response.json({ error: "No task" }, { status: 404 }),
+    });
+    await drainUploads(SESSION, deps(fetch));
+    expect(await uploadsAwaitRetry("u1")).toBe(true);
+  });
+
   test("a refusal, or a delete waiting out its Undo, doesn't", async () => {
     await addUpload(entry("a1", { attempts: 1, failed: "No." }), { file: new Blob(["abc"]) });
     await addUpload(entry("a2"), { file: new Blob(["abc"]) });
     await deleteUpload("a2", now);
     expect(await uploadsAwaitRetry("u1")).toBe(false);
+  });
+});
+
+describe("tasksChanged", () => {
+  const HOUR = 60 * 60_000;
+  const none: ReadonlySet<string> = new Set();
+  const add = (id: string, taskId: string, fields: Partial<Upload>) => {
+    const upload = entry(id, { retryAt: now + HOUR, ...fields });
+    upload.row = { ...upload.row, taskId };
+    return addUpload(upload, { file: new Blob(["abc"]) });
+  };
+  const byId = async (id: string) => (await readUploads()).find((u) => u.row.id === id);
+
+  test("a task reaching the server sends the files waiting for it, and no others", async () => {
+    await add("missing", "t1", { taskMissingSince: now - HOUR });
+    await add("gone", "t1", { goneSince: now - HOUR });
+    await add("failing", "t1", { attempts: 6 });
+    await add("other", "t2", { taskMissingSince: now - HOUR });
+    await tasksChanged({ back: none, landed: new Set(["t1"]) });
+    expect(await byId("missing")).toMatchObject({ retryAt: 0, taskMissingSince: undefined });
+    expect(await byId("gone")).toMatchObject({ retryAt: 0, goneSince: now - HOUR });
+    expect((await byId("failing"))?.retryAt).toBe(now + HOUR);
+    expect((await byId("other"))?.retryAt).toBe(now + HOUR);
+  });
+
+  test("a task Undo put back, not sent yet, keeps its files from being given up on", async () => {
+    await add("gone", "t1", { goneSince: now - KEEP_DELETED_MS });
+    await tasksChanged({ back: new Set(["t1"]), landed: none });
+    expect(await byId("gone")).toMatchObject({ retryAt: now + HOUR, goneSince: undefined });
   });
 });
 

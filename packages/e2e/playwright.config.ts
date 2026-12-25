@@ -26,6 +26,7 @@ export default defineConfig({
     "perf.spec.ts",
     "update-reload.spec.ts",
     "extension.spec.ts",
+    "extension-uploads.spec.ts",
     "pwa-background.spec.ts",
   ],
   outputDir: ".output",
