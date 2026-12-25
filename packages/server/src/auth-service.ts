@@ -1,51 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
-import { createId } from "@paralleldrive/cuid2";
-import { now } from "@newtab-todo/shared/iso";
 import * as userRepo from "./db/user.repo";
 import * as sessionRepo from "./db/session.repo";
-import * as categoryRepo from "./db/category.repo";
-import * as inviteTokenRepo from "./db/invite-token.repo";
-import { ConflictError, ForbiddenError, INVITE_GONE } from "./db/errors";
+import * as signupRepo from "./db/signup.repo";
 import { hashPassword, verifyPassword } from "./password";
-
-/** A server's first account signs up freely; everyone after needs an invite from someone on it. */
-const admit = async (inviteToken: string | undefined) => {
-  if (inviteToken) {
-    const invite = await inviteTokenRepo.claim(inviteToken);
-    if (!invite) throw new ForbiddenError(INVITE_GONE);
-    return invite;
-  }
-  if ((await userRepo.count()) > 0) {
-    throw new ForbiddenError(
-      "Signing up needs an invite link. Ask someone on this server for one.",
-    );
-  }
-  return null;
-};
-
-const createAccount = async (username: string, password: string, name: string) => {
-  const passwordHash = await hashPassword(password);
-  const ts = now();
-  const user = await userRepo.insert({
-    id: createId(),
-    name,
-    username,
-    passwordHash,
-    createdAt: ts,
-    updatedAt: ts,
-  });
-
-  await categoryRepo.insert({
-    id: createId(),
-    userId: user.id,
-    name: "Personal",
-    color: "oklch(0.60 0.18 118)",
-    createdAt: ts,
-    updatedAt: ts,
-  });
-  return user;
-};
 
 // Without an invite that works, a signup learns nothing about who's here: the invite is checked
 // before the username, so only someone already invited finds out whether a name is taken
@@ -55,23 +13,16 @@ export const signup = async (
   name: string,
   inviteToken?: string,
 ) => {
-  const normalizedUsername = username.toLowerCase();
-  const invite = await admit(inviteToken);
-  let user;
-  try {
-    if (await userRepo.exists(normalizedUsername))
-      throw new ConflictError("That username is taken. Try another.");
-    user = await createAccount(normalizedUsername, password, name);
-  } catch (e) {
-    if (invite) await inviteTokenRepo.release(invite.id);
-    throw e;
-  }
-  const contacts = invite ? await inviteTokenRepo.consume(invite, user.id) : [];
-
-  const token = await sessionRepo.insert(user.id);
+  // Asked first so a signup with no way in costs no hash; `create` asks again, and decides
+  await signupRepo.admit(inviteToken);
+  const passwordHash = await hashPassword(password);
+  const { user, token, invitedBy, contacts } = await signupRepo.create(
+    { username: username.toLowerCase(), passwordHash, name },
+    inviteToken,
+  );
   return {
     session: { userId: user.id, token, name: user.name, username: user.username },
-    invitedBy: invite?.createdByUserId ?? null,
+    invitedBy,
     contacts,
   };
 };

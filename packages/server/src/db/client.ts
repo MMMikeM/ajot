@@ -12,6 +12,7 @@ export const db = drizzle({ client: new PooledConnection(config, { readers: 3 })
 
 type Db = typeof db;
 export type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export type DbOrTransaction = Db | Transaction;
 
 // A seam for the tests, whose node:sqlite transactions can't wait for an async function
 export const inTransaction = <T>(run: (tx: Transaction) => Promise<T>) => db.transaction(run);

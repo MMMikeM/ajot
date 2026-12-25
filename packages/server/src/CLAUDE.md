@@ -4,7 +4,7 @@ Hono API server with Drizzle ORM (Turso/libSQL). Package boundaries prevent serv
 
 ## Tests
 
-`pnpm test` runs the unit tests (`*.test.ts`, `vp test`); CI runs them before the e2e suites. `push-plan.ts` decides what each device is sent with no I/O, so it's tested directly; `push-queue.test.ts` mocks `./push` and uses fake timers for the one-second grouping.
+`pnpm test` runs the unit tests (`*.test.ts`, `vp test`); CI runs them before the e2e suites. `push-plan.ts` decides what each device is sent with no I/O, so it's tested directly; `push-queue.test.ts` mocks `./push` and uses fake timers for the one-second grouping. A test that a failed write leaves nothing half done mocks `db/client` with `db/test-client.ts`, whose transactions roll back; most tests' in-memory stand-in runs a transaction's statements with no transaction around them.
 
 ## API routes
 
@@ -30,7 +30,7 @@ One Turso database, reached over HTTP by `@tursodatabase/serverless` (`db/client
 
 ## Query patterns
 
-- **Always use `db.query` (relational API)** for reads — never `db.select().from()`, except for the views, which the relational API can't read, and aggregates such as a sum.
+- **Always use `db.query` (relational API)** for reads — never `db.select().from()`, except for the views and aggregates such as a sum. To filter by a view, use `RAW` with its ids in a subquery, as `taskRepo.list` does: filtering through the view as a relation returns the same rows, but scans every task and checks each one.
 - **Drizzle v1 `where` uses object syntax**, not `eq()` operators: `where: { id: someId }`.
 - **`db.insert()` / `db.update()` / `db.delete()`** (classic API) are fine for writes.
 - Check existing repos in `src/db/` for the canonical patterns before writing new queries.

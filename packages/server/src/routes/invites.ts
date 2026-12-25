@@ -1,7 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { hoursFromNow } from "@newtab-todo/shared/iso";
 import * as inviteTokenRepo from "../db/invite-token.repo";
-import { BadRequestError, GoneError, INVITE_GONE } from "../db/errors";
 import { getUserName, sendNotification } from "../notify";
 import { sendContactChanges } from "./contact-changes";
 import { authed, authedRoute } from "../middleware";
@@ -37,28 +36,12 @@ export const inviteRoutes = authed()
       const { token } = c.req.param();
       const userId = c.get("userId");
 
-      // Claimed in one statement, so two accepts racing on the same link can't both pass
-      const invite = await inviteTokenRepo.claim(token);
-      if (!invite) throw new GoneError(INVITE_GONE);
-      if (invite.createdByUserId === userId) {
-        await inviteTokenRepo.release(invite.id);
-        throw new BadRequestError("That's your own invite. Send it to someone else.");
-      }
-
-      const actorName = getUserName(userId);
-      let added;
-      try {
-        added = await inviteTokenRepo.consume(invite, userId);
-      } catch (e) {
-        await inviteTokenRepo.release(invite.id);
-        throw e;
-      }
-      await sendContactChanges(c, { addedIds: added.map((row) => row.id) });
-
-      sendNotification(invite.createdByUserId, {
-        type: "contact-accepted",
-        contactName: await actorName,
-      });
+      const { inviterId, added } = await inviteTokenRepo.accept(token, userId);
+      const [contactName] = await Promise.all([
+        getUserName(userId),
+        sendContactChanges(c, { addedIds: added.map((row) => row.id) }),
+      ]);
+      sendNotification(inviterId, { type: "contact-accepted", contactName });
 
       return c.json(okBody, 200);
     },

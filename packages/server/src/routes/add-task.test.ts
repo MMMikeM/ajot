@@ -50,7 +50,8 @@ beforeAll(async () => {
     const id = name.toLowerCase();
     await userRepo.insert({ id, name, username: id, passwordHash: "x" });
   }
-  await inviteTokenRepo.consume(await inviteTokenRepo.create("alice", hoursFromNow(1)), "bob");
+  const invite = await inviteTokenRepo.create("alice", hoursFromNow(1));
+  await inviteTokenRepo.accept(invite.id, "bob");
   await add("last", { sortOrder: "a5" });
 });
 

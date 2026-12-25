@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { now, hoursFromNow } from "@newtab-todo/shared/iso";
-import { db } from "./client";
+import { db, type DbOrTransaction } from "./client";
 import { sessions } from "./schema";
 
 const TOKEN_BYTES = 32;
@@ -47,10 +47,10 @@ const forget = (deleted: (session: Session) => boolean) => {
   for (const [id, entry] of cache) if (deleted(entry.session)) cache.delete(id);
 };
 
-export const insert = async (userId: string) => {
+export const insert = async (userId: string, q: DbOrTransaction = db) => {
   const token = generateToken();
   const expiresAt = hoursFromNow(SESSION_TTL_DAYS * 24);
-  await db.insert(sessions).values({ id: hashToken(token), userId, expiresAt });
+  await q.insert(sessions).values({ id: hashToken(token), userId, expiresAt });
   return token;
 };
 

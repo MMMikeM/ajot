@@ -4,19 +4,11 @@ import * as contactRepo from "./contact.repo";
 import { NotFoundError } from "./errors";
 import * as inviteTokenRepo from "./invite-token.repo";
 import { contacts, inviteTokens, removedContacts, users } from "./schema";
+import { refusing } from "./test-client";
 
-// vi.mock runs before this file's imports, so the database it builds can only be imported there
-vi.mock("./client", async () => {
-  const { DatabaseSync } = await import("node:sqlite");
-  const { fileURLToPath } = await import("node:url");
-  const { drizzle } = await import("drizzle-orm/node-sqlite");
-  const { migrate } = await import("./migrator");
-  const { relations } = await import("./schema");
-  const memory = drizzle({ client: new DatabaseSync(":memory:"), relations });
-  await migrate(memory, fileURLToPath(new URL("../../drizzle", import.meta.url)));
-  return { db: memory, inTransaction: (run: (tx: typeof memory) => unknown) => run(memory) };
-});
+vi.mock("./client", () => import("./test-client"));
 
+const LATER = "9999-01-01T00:00:00.000Z";
 const people = ["alice", "bob", "carol"];
 const contactRow = (userId: string, contactUserId: string) => ({
   id: `${userId}-${contactUserId}`,
@@ -45,8 +37,8 @@ beforeEach(async () => {
 
 describe("accepting an invite from someone removed as a contact", () => {
   const acceptAlicesInvite = async (userId: string) => {
-    const invite = await inviteTokenRepo.create("alice", "9999-01-01T00:00:00.000Z");
-    return inviteTokenRepo.consume(invite, userId);
+    const invite = await inviteTokenRepo.create("alice", LATER);
+    return (await inviteTokenRepo.accept(invite.id, userId)).added;
   };
 
   test("drops the Undo of either one removing the other, and no one else's", async () => {
@@ -70,9 +62,36 @@ describe("accepting an invite from someone removed as a contact", () => {
   });
 });
 
-describe("the inviter's name, before signing up", () => {
-  const LATER = "9999-01-01T00:00:00.000Z";
+describe("accepting an invite", () => {
+  let invite: string;
+  beforeEach(async () => {
+    invite = (await inviteTokenRepo.create("alice", LATER)).id;
+  });
 
+  test("gives it to one person only, and tells another at the same time it's gone", async () => {
+    const outcomes = await Promise.allSettled(
+      ["bob", "carol"].map((userId) => inviteTokenRepo.accept(invite, userId)),
+    );
+    expect(outcomes.find((outcome) => outcome.status === "rejected")).toMatchObject({
+      reason: { status: 410 },
+    });
+    expect(await db.query.contacts.findMany({ where: { userId: "alice" } })).toHaveLength(1);
+  });
+
+  test("of your own is refused, and leaves it for someone else", async () => {
+    await expect(inviteTokenRepo.accept(invite, "alice")).rejects.toMatchObject({ status: 400 });
+    await expect(inviteTokenRepo.accept(invite, "bob")).resolves.toBeDefined();
+  });
+
+  test("leaves it to try again if that stops halfway", async () => {
+    await refusing(["INSERT ON contacts"], () =>
+      expect(inviteTokenRepo.accept(invite, "bob")).rejects.toThrow(),
+    );
+    expect((await inviteTokenRepo.accept(invite, "bob")).added).toHaveLength(2);
+  });
+});
+
+describe("the inviter's name, before signing up", () => {
   test("is read from a usable invite", async () => {
     const invite = await inviteTokenRepo.create("alice", LATER);
     expect(await inviteTokenRepo.findInviterName(invite.id)).toBe("alice");
@@ -80,7 +99,7 @@ describe("the inviter's name, before signing up", () => {
 
   test("is the same NotFoundError for an unknown, used or expired invite, without the token", async () => {
     const used = await inviteTokenRepo.create("alice", LATER);
-    await inviteTokenRepo.claim(used.id);
+    await inviteTokenRepo.accept(used.id, "bob");
     const expired = await inviteTokenRepo.create("alice", "2000-01-01T00:00:00.000Z");
 
     for (const token of ["unknown-token", used.id, expired.id]) {
@@ -91,17 +110,6 @@ describe("the inviter's name, before signing up", () => {
         expect(`${err.message} ${err.detail}`).not.toContain(token);
       });
     }
-  });
-});
-
-describe("claiming an invite", () => {
-  test("hands it to one taker only, until it's released", async () => {
-    const invite = await inviteTokenRepo.create("bob", "9999-01-01T00:00:00.000Z");
-
-    expect(await inviteTokenRepo.claim(invite.id)).toMatchObject({ id: invite.id });
-    expect(await inviteTokenRepo.claim(invite.id)).toBeUndefined();
-    await inviteTokenRepo.release(invite.id);
-    expect(await inviteTokenRepo.claim(invite.id)).toMatchObject({ id: invite.id });
   });
 });
 

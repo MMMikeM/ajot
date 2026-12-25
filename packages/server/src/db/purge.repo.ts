@@ -158,7 +158,6 @@ const purgeSessions = (database: Database) =>
   database.all<{ id: string }>(sql`DELETE FROM ${sessions}
     WHERE ${sessions.expiresAt} < ${now()} RETURNING ${sessions.id}`);
 
-/** Kept KEEP_DELETED_DAYS after use, so a signup that fails can release the invite it claimed. */
 const purgeInvites = (database: Database, cutoff: string) =>
   database.all<{ id: string }>(sql`DELETE FROM ${inviteTokens}
     WHERE ${inviteTokens.usedAt} < ${cutoff} OR ${inviteTokens.expiresAt} < ${cutoff}

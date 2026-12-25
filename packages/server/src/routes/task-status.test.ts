@@ -138,7 +138,8 @@ test("someone a task is shared with can't assign it to their own contact, who ca
     { id: "share-bobs", taskId: "bobs", sharedWithUserId: "alice" },
     "alice",
   );
-  await inviteTokenRepo.consume(await inviteTokenRepo.create("alice", hoursFromNow(1)), "carol");
+  const invite = await inviteTokenRepo.create("alice", hoursFromNow(1));
+  await inviteTokenRepo.accept(invite.id, "carol");
   vi.mocked(sendNotification).mockClear();
 
   const res = await taskRoutes.request("/", {

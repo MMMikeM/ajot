@@ -1,5 +1,5 @@
 import { createSelectSchema } from "drizzle-orm/zod";
-import { db } from "./client";
+import { db, type DbOrTransaction } from "./client";
 import { users } from "./schema";
 import { InsertFailedError } from "./errors";
 
@@ -30,13 +30,13 @@ export const findNames = async (ids: string[]) => {
 export const findWithPassword = async (username: string) =>
   db.query.users.findFirst({ where: { username } });
 
-export const exists = async (username: string) =>
-  (await db.query.users.findFirst({ where: { username }, columns: { id: true } })) !== undefined;
+export const exists = async (username: string, q: DbOrTransaction = db) =>
+  (await q.query.users.findFirst({ where: { username }, columns: { id: true } })) !== undefined;
 
-export const count = () => db.$count(users);
+export const count = (q: DbOrTransaction = db) => q.$count(users);
 
-export const insert = async (data: Insert) => {
-  const [row] = await db.insert(users).values(data).returning();
+export const insert = async (data: Insert, q: DbOrTransaction = db) => {
+  const [row] = await q.insert(users).values(data).returning();
   if (!row) throw new InsertFailedError("user");
   return row;
 };

@@ -1,7 +1,7 @@
 import { and, eq, getColumns, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { createInsertSchema, createSelectSchema, createUpdateSchema } from "drizzle-orm/zod";
 import { z } from "@hono/zod-openapi";
-import { db, inTransaction } from "./client";
+import { db, inTransaction, type DbOrTransaction } from "./client";
 import * as reachRepo from "./reach.repo";
 import * as taskEventRepo from "./task-event.repo";
 import {
@@ -139,8 +139,8 @@ export const canUse = async (id: string, userId: string) => {
 
 // A retried insert gets the stored row back unchanged: the no-op update lets RETURNING yield it.
 // An id someone else's list already has updates nothing, so their list isn't sent back.
-export const insert = async (data: Insert) => {
-  const [row] = await db
+export const insert = async (data: Insert, q: DbOrTransaction = db) => {
+  const [row] = await q
     .insert(categories)
     .values({ ...stampsNotAfterNow(data, ["updatedAt"]), sortOrder: keptSortOrder(data.sortOrder) })
     .onConflictDoUpdate({

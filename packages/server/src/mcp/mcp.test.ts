@@ -52,7 +52,7 @@ beforeAll(async () => {
     await userRepo.insert({ id: id!, name: name!, username: id!, passwordHash: "x" });
   // Contacts, as accepting an invite makes them
   const invite = await inviteTokenRepo.create("sarah", "2099-01-01T00:00:00.000Z");
-  await inviteTokenRepo.consume((await inviteTokenRepo.claim(invite.id))!, "alice");
+  await inviteTokenRepo.accept(invite.id, "alice");
   await taskRepo.insert(
     {
       id: "sarahs",
