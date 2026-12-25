@@ -221,6 +221,7 @@ export const notes = sqliteTable(
     atMost("note_title_length", t.title, MAX_TITLE),
     atMost("note_content_length", t.content, MAX_TEXT),
     index("notes_user_idx").on(t.userId),
+    index("notes_task_idx").on(t.taskId),
   ],
 );
 
@@ -323,6 +324,9 @@ export const taskShares = sqliteTable(
   (t) => [
     uniqueIndex("task_shares_task_user_idx").on(t.taskId, t.sharedWithUserId),
     index("task_shares_user_idx").on(t.sharedWithUserId),
+    // On category_id alone, SQLite would pick it over the unique index when reachRepo.read looks up
+    // each task's share in a list, and read every share in the list for every task
+    index("task_shares_category_idx").on(t.categoryId, t.taskId),
   ],
 );
 
@@ -411,17 +415,21 @@ export const taskEvents = sqliteTable(
 // Only an extension subscription (userVisibleOnly: false) may receive pushes that show nothing.
 export const pushSubscriptionKinds = ["web", "extension"] as const;
 
-export const pushSubscriptions = sqliteTable("push_subscriptions", {
-  id: pk(),
-  userId: fk("user_id", () => users.id, { onDelete: "cascade" }),
-  endpoint: string("endpoint").unique(),
-  p256dh: string("p256dh"),
-  auth: string("auth"),
-  kind: oneOf("kind", pushSubscriptionKinds).default("web"),
-  // The device that subscribed, so a change it made isn't announced back to it
-  deviceId: nullableString("device_id"),
-  createdAt: createdAt(),
-});
+export const pushSubscriptions = sqliteTable(
+  "push_subscriptions",
+  {
+    id: pk(),
+    userId: fk("user_id", () => users.id, { onDelete: "cascade" }),
+    endpoint: string("endpoint").unique(),
+    p256dh: string("p256dh"),
+    auth: string("auth"),
+    kind: oneOf("kind", pushSubscriptionKinds).default("web"),
+    // The device that subscribed, so a change it made isn't announced back to it
+    deviceId: nullableString("device_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("push_subscriptions_user_idx").on(t.userId)],
+);
 
 // Kept apart from push_subscriptions, whose row is replaced on every upload and deleted when a
 // device turns push off
@@ -540,6 +548,7 @@ export const notificationQueue = sqliteTable(
     uniqueIndex("notification_queue_digest_day_idx")
       .on(t.userId, sql`substr(${t.scheduledFor}, 1, 10)`)
       .where(sql`${t.type} = 'overdue-digest'`),
+    index("notification_queue_task_idx").on(t.taskId),
   ],
 );
 
