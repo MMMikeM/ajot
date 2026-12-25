@@ -125,17 +125,16 @@ describe("restore", () => {
     });
   });
 
-  test("restamped at the Undo, it turns that edit away", async () => {
+  test("saves an edit made before the delete that arrives after the Undo", async () => {
     await addTask("t", "a0");
-    const { task: deleted } = await taskRepo.remove("t", "alice");
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    const undoneAt = new Date().toISOString();
+    const edit = () =>
+      taskRepo.update("t", "2026-01-01T10:00:00.000Z", { title: "Edited" }, "alice");
+    await taskRepo.remove("t", "alice");
+    await expect(edit()).rejects.toThrow(StaleUpdateError);
 
-    await taskRepo.restore("t", undoneAt, "alice");
+    await taskRepo.restore("t", BEFORE_THE_DELETE, "alice");
 
-    await expect(editAfterTheDelete(deleted.updatedAt)).rejects.toThrow(StaleUpdateError);
-    const row = await db.query.tasks.findFirst({ where: { id: "t" } });
-    expect(row?.title).toBe("t");
+    await expect(edit()).resolves.toMatchObject({ title: "Edited", deletedAt: null });
   });
 });
 

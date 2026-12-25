@@ -10,6 +10,7 @@ import { deleteAttachment, deleteCategory, deleteTask, removeContact } from "~/l
 
 type Row = { id: string };
 
+const updatedAt = vi.hoisted(() => "2026-12-01T09:00:00.000Z");
 const queued = vi.hoisted(() => [] as { name: string; rows: object[] }[]);
 
 vi.mock("~/lib/db/collections", () => {
@@ -23,10 +24,10 @@ vi.mock("~/lib/db/collections", () => {
     );
   return {
     tasksCollection: holding("tasks", [
-      { id: "t1", title: "Pack", parentId: null, categoryId: "c1", shares: [] },
-      { id: "t2", title: "Socks", parentId: "t1", categoryId: null, shares: [] },
+      { id: "t1", title: "Pack", parentId: null, categoryId: "c1", shares: [], updatedAt },
+      { id: "t2", title: "Socks", parentId: "t1", categoryId: null, shares: [], updatedAt },
     ]),
-    categoriesCollection: holding("categories", [{ id: "c1", name: "Trip" }]),
+    categoriesCollection: holding("categories", [{ id: "c1", name: "Trip", updatedAt }]),
     contactsCollection: holding("contacts", [{ id: "k1", contactUserId: "u2" }]),
     attachmentsCollection: holding("attachments", [{ id: "a1", name: "ticket.pdf" }]),
   };

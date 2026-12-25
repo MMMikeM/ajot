@@ -349,6 +349,7 @@ export const taskEventFields = [
   "dueDate",
   "assigneeId",
   "categoryId",
+  "sortOrder",
   "permission",
 ] as const;
 

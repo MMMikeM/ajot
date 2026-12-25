@@ -75,11 +75,18 @@ export class IdTakenError extends LoggedHTTPException {
   }
 }
 
+const editableNames = {
+  task: "task",
+  category: "list",
+  note: "note",
+  message: "message",
+} as const;
+
 export class StaleUpdateError extends LoggedHTTPException {
-  constructor(entity: string, id: string) {
+  constructor(entity: keyof typeof editableNames, id: string) {
     super(
       409,
-      "This changed somewhere else or no longer exists, so the change wasn't saved.",
+      `That ${editableNames[entity]} was changed or deleted after your change.`,
       `Stale or missing ${entity}: ${id}`,
     );
   }

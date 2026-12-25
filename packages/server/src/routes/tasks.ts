@@ -9,7 +9,6 @@ import * as categoryRepo from "../db/category.repo";
 import { authed, authedRoute } from "../middleware";
 import { broadcast, broadcastAll } from "../broadcast";
 import { sendNotification, getUserName } from "../notify";
-import * as notificationQueueRepo from "../db/notification-queue.repo";
 import { jsonBody } from "./crud";
 import { idBody } from "../db/field-limits";
 import * as reachRepo from "../db/reach.repo";
@@ -75,16 +74,8 @@ const formatDueDate = (dueDate: string) => {
   return Number.isNaN(day.getTime()) ? dueDate : dueDateFormat.format(day);
 };
 
-// An event's time and id
-const MAX_HISTORY_CURSOR = 2 * MAX_ID;
-
 const NOT_YOUR_LIST = "That list isn't yours.";
 const SUBTASK_GOES_WITH_PARENT = "A subtask goes wherever its parent is.";
-
-const syncReminder = (taskId: string, dueDate: string | null) =>
-  dueDate
-    ? notificationQueueRepo.scheduleReminder(taskId)
-    : notificationQueueRepo.cancelReminder(taskId);
 
 const statusChangeSchema = z.object({
   ids: z
@@ -127,7 +118,7 @@ export const taskRoutes = authed()
     authedRoute({
       method: "get",
       path: "/:id/history",
-      request: { query: z.object({ before: z.string().max(MAX_HISTORY_CURSOR).optional() }) },
+      request: { query: z.object({ before: taskEventRepo.cursorSchema.optional() }) },
       responses: { 200: taskEventRepo.pageSchema, 404: true },
     }),
     async (c) => {
@@ -175,9 +166,8 @@ export const taskRoutes = authed()
         },
         userId,
       );
-      // A retry of a create that's since been deleted: nothing to announce or remind about
+      // A retry of a create that's since been deleted: nothing to announce
       if (result.deletedAt) return c.json({ ...result, shares: [] }, 200);
-      if (result.dueDate) await notificationQueueRepo.scheduleFirstReminder(result.id);
       // Someone no longer a contact by the time an add made offline arrives is left out rather
       // than refused, which would lose the task
       const shared = await taskShareRepo.insertNew(
@@ -267,15 +257,13 @@ export const taskRoutes = authed()
       // What the client stamped wins; an older one sends neither
       const stamps = taskChangeStamps(fields, updatedAt);
       const notifiableFields = ["title", "description", "status", "dueDate"] as const;
-      const changedNotifiable = notifiableFields.filter(
+      const askedNotifiable = notifiableFields.filter(
         (f) => fields[f] !== undefined && fields[f] !== task[f],
       );
-      const toldOfAssignment = assigneeChanged && fields.assigneeId !== userId && fields.assigneeId;
-      // Every push about a task replaces the one showing for it, so the assignee is told only that
-      const othersTold = audience.filter((uid) => uid !== userId && uid !== toldOfAssignment);
-      const notifies =
-        !!toldOfAssignment || (changedNotifiable.length > 0 && othersTold.length > 0);
-      const actorNameLookup = notifies ? getUserName(userId) : undefined;
+      const askedAssignee = assigneeChanged && fields.assigneeId !== userId && fields.assigneeId;
+      const others = audience.filter((uid) => uid !== userId);
+      const mayNotify = !!askedAssignee || (askedNotifiable.length > 0 && others.length > 0);
+      const actorNameLookup = mayNotify ? getUserName(userId) : undefined;
       const moving = "categoryId" in fields ? await reachRepo.read({ taskIds: [id] }) : undefined;
       const result = await taskRepo.update(id, updatedAt, { ...stamps, ...fields }, userId);
       if (moving) await sendReachChanges(c, moving, [id]);
@@ -283,7 +271,15 @@ export const taskRoutes = authed()
       if (task.parentId && stamps.editedAt)
         await markTaskEdited(c, task.parentId, userId, updatedAt);
 
-      if (actorNameLookup && mayNotifyOfEdit(userId)) {
+      // A field someone changed after this edit was made stays theirs, which is no news from this one
+      const changedNotifiable = askedNotifiable.filter((f) => result[f] === fields[f]);
+      const toldOfAssignment = result.assigneeId === fields.assigneeId && askedAssignee;
+      // Every push about a task replaces the one showing for it, so the assignee is told only that
+      const othersTold = others.filter((uid) => uid !== toldOfAssignment);
+      const notifies =
+        !!toldOfAssignment || (changedNotifiable.length > 0 && othersTold.length > 0);
+
+      if (actorNameLookup && notifies && mayNotifyOfEdit(userId)) {
         const actorName = await actorNameLookup;
 
         if (toldOfAssignment)
@@ -293,7 +289,7 @@ export const taskRoutes = authed()
             taskTitle: result.title,
             fromUser: actorName,
           });
-        if (fields.status === "done" && task.status !== "done") {
+        if (changedNotifiable.includes("status") && result.status === "done") {
           for (const recipientId of othersTold) {
             sendNotification(recipientId, {
               type: "task-completed",
@@ -322,9 +318,6 @@ export const taskRoutes = authed()
           }
         }
       }
-
-      // Re-picking the date a reminder already went out for would send it again
-      if (result.dueDate !== task.dueDate) await syncReminder(id, result.dueDate);
 
       return c.json(result, 200);
     },

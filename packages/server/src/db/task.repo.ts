@@ -8,14 +8,16 @@ import { categories, taskAccess, tasks } from "./schema";
 import * as taskShareRepo from "./task-share.repo";
 import * as userRepo from "./user.repo";
 import * as taskEventRepo from "./task-event.repo";
+import * as notificationQueueRepo from "./notification-queue.repo";
 import { IdTakenError, NotFoundError, StaleUpdateError } from "./errors";
 import { isDueDate, isoDatetime } from "@newtab-todo/shared/iso-schema";
-import { now } from "@newtab-todo/shared/iso";
+import { now, stampAfter } from "@newtab-todo/shared/iso";
 import { MAX_SHORT, MAX_TEXT, MAX_TITLE } from "@newtab-todo/shared/field-limits";
 import { limited, limitedId } from "./field-limits";
 import { notAfterNow, stampsNotAfterNow } from "./stamps";
 
 export type Insert = typeof tasks.$inferInsert;
+type Task = z.infer<typeof responseSchema>;
 
 export const responseSchema = createSelectSchema(tasks).omit({
   live: true,
@@ -175,6 +177,9 @@ export const insert = async (data: Insert, by: string) =>
     await taskEventRepo.record(tx, [
       { ...taskEventRepo.placeOf(row), userId: by, kind: "created", at: row.createdAt },
     ]);
+    // A retry of a create that's since been deleted has nothing to remind about
+    if (row.dueDate && !row.deletedAt)
+      await notificationQueueRepo.scheduleFirstReminder(row.id, tx);
     return row;
   });
 
@@ -195,39 +200,107 @@ export const insertSent = async (data: Insert, by: string) =>
     return row;
   });
 
-export const update = async (
-  id: string,
-  updatedAt: string,
-  fields: Partial<Insert>,
-  by: string,
-) => {
+type Edit = Omit<z.output<typeof updateSchema>, "id" | "updatedAt" | "deletedAt">;
+
+type ChangedSince = Awaited<ReturnType<typeof taskEventRepo.changedSince>>;
+
+/**
+ * What an edit made at `at` changes on a task as it is now. One newer than the task applies whole;
+ * an older one leaves each field in `changedSince` as whoever changed it last has it. With nothing
+ * left to save it's undefined, or empty if the task already holds something the edit asks for, as
+ * when an edit is sent again after its answer was lost.
+ */
+const changesTo = (
+  task: Task,
+  { editedAt, completedAt, ...fields }: Edit,
+  at: string,
+  changedSince: ChangedSince,
+): Partial<Insert> | undefined => {
+  const isOlder = task.updatedAt >= at;
+  if (isOlder && task.deletedAt) return undefined;
+  const changed = changedSince.get(task.id);
+  const sent = (Object.keys(fields) as (keyof typeof fields)[]).filter(
+    (field) => fields[field] !== undefined,
+  );
+  const kept = sent.filter((field) => !changed?.has(field));
+  if (isOlder && kept.length === 0)
+    return sent.some((field) => fields[field] === task[field]) ? {} : undefined;
+  return {
+    ...Object.fromEntries(kept.map((field) => [field, fields[field]])),
+    // A completion's time says when its status was set, so neither is saved without the other
+    ...(completedAt !== undefined && !changed?.has("status") && { completedAt }),
+    // Only forward: a note or a later edit may have moved it past this one
+    ...(editedAt && !(task.editedAt && task.editedAt > editedAt) && { editedAt }),
+    updatedAt: stampAfter(task.updatedAt, at),
+  };
+};
+
+/** Each task's own changes, in one statement for all of them. */
+const setEach = (changes: Map<string, Partial<Insert>>) => {
+  const columns = new Set(
+    [...changes.values()].flatMap((own) => Object.keys(own) as (keyof typeof sentColumns)[]),
+  );
+  return Object.fromEntries(
+    [...columns].map((column) => {
+      const cases = [...changes].flatMap(([id, own]) =>
+        column in own ? [sql`WHEN ${id} THEN ${own[column]}`] : [],
+      );
+      return [column, sql`CASE ${tasks.id} ${sql.join(cases, sql` `)} ELSE ${tasks[column]} END`];
+    }),
+  );
+};
+
+export const update = async (id: string, updatedAt: string, fields: Edit, by: string) => {
   const [row] = await updateAll([id], updatedAt, fields, by);
   if (!row) throw new StaleUpdateError("task", id);
   return row;
 };
 
-/** In no particular order, leaving out each task changed since `updatedAt` or gone. */
-export const updateAll = async (
-  ids: string[],
-  updatedAt: string,
-  fields: Partial<Insert>,
-  by: string,
-) => {
+/**
+ * In no particular order, each task as it is now, leaving out those gone and those on which
+ * nothing of the edit could be saved (`changesTo`).
+ */
+export const updateAll = async (ids: string[], updatedAt: string, fields: Edit, by: string) => {
   if (ids.length === 0) return [];
   const at = notAfterNow(updatedAt);
-  return inTransaction((tx) =>
-    taskEventRepo.tracking(tx, ids, by, at, () =>
-      tx
-        .update(tasks)
-        .set({
-          ...stampsNotAfterNow(fields, [...STAMPS]),
-          sortOrder: keptSortOrder(fields.sortOrder),
-          updatedAt: at,
-        })
-        .where(and(inArray(tasks.id, ids), lt(tasks.updatedAt, at)))
-        .returning(sentColumns),
-    ),
-  );
+  const edit = {
+    ...stampsNotAfterNow(fields, ["editedAt", "completedAt"]),
+    sortOrder: keptSortOrder(fields.sortOrder),
+  };
+  return inTransaction(async (tx) => {
+    const before = await tx.query.tasks.findMany({
+      where: { id: { in: ids } },
+      columns: hidden,
+    });
+    const changedSince = await taskEventRepo.changedSince(
+      tx,
+      before.filter((task) => task.updatedAt >= at).map((task) => task.id),
+      at,
+    );
+    const unchanged: Task[] = [];
+    const changes = new Map<string, Partial<Insert>>();
+    for (const task of before) {
+      const own = changesTo(task, edit, at, changedSince);
+      if (!own) continue;
+      if (Object.keys(own).length === 0) unchanged.push(task);
+      else changes.set(task.id, own);
+    }
+    if (changes.size === 0) return unchanged;
+
+    const after = await tx
+      .update(tasks)
+      .set(setEach(changes))
+      .where(inArray(tasks.id, [...changes.keys()]))
+      .returning(sentColumns);
+    await taskEventRepo.recordChanges(tx, before, after, by, at);
+    const dueBefore = new Map(before.map((task) => [task.id, task.dueDate]));
+    // Re-picking the date a reminder already went out for would send it again
+    const redated = after.filter((task) => task.dueDate !== dueBefore.get(task.id));
+    const idsOf = (rows: Task[]) => rows.map((task) => task.id);
+    await notificationQueueRepo.scheduleReminders(idsOf(redated.filter((t) => t.dueDate)), tx);
+    await notificationQueueRepo.cancelReminders(idsOf(redated.filter((t) => !t.dueDate)), tx);
+    return [...unchanged, ...after];
+  });
 };
 
 // Leaves updatedAt, the sync clock, alone: a note or subtask changing must not beat a pending
@@ -299,18 +372,19 @@ const liveCategoryId = sql<string | null>`(select ${categories.id} from ${catego
  */
 export const restore = async (id: string, updatedAt: string, by: string) =>
   inTransaction(async (tx) => {
-    const [row] = await taskEventRepo.tracking(tx, [id], by, now(), () =>
-      tx
-        .update(tasks)
-        .set({
-          deletedAt: null,
-          categoryId: liveCategoryId,
-          updatedAt: sql`max(${tasks.updatedAt}, ${notAfterNow(updatedAt)})`,
-        })
-        .where(eq(tasks.id, id))
-        .returning(sentColumns),
-    );
+    const before = await taskEventRepo.snapshotsOf(tx, [id]);
+    const after = await tx
+      .update(tasks)
+      .set({
+        deletedAt: null,
+        categoryId: liveCategoryId,
+        updatedAt: sql`max(${tasks.updatedAt}, ${notAfterNow(updatedAt)})`,
+      })
+      .where(eq(tasks.id, id))
+      .returning(sentColumns);
+    const [row] = after;
     if (!row) throw new NotFoundError("task", id);
+    await taskEventRepo.recordChanges(tx, before, after, by, now());
     return row;
   });
 

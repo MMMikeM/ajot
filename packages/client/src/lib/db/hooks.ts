@@ -22,6 +22,7 @@ import type { Attachment, Task, Category, Message, Note } from "~/lib/types";
 import type { Placement } from "~/lib/effective-category";
 import { now } from "~/lib/utils";
 import { MAX_TASK_IDS, MAX_TITLE, cutTo } from "@newtab-todo/shared/field-limits";
+import { stampAfter } from "@newtab-todo/shared/iso";
 import { taskChangeStamps } from "@newtab-todo/shared/task-stamps";
 export { contactsCollection };
 export const useTasks = () => useLiveQuery(tasksCollection);
@@ -32,14 +33,21 @@ export const useAttachmentRows = () => useLiveQuery(attachmentsCollection);
 export const useMessages = () => useLiveQuery(messagesCollection);
 export const useThreadReads = () => useLiveQuery(threadReadsCollection);
 
+/** Every change to a row a list already holds, stamped to beat the row's last one. */
+const change = <T extends { updatedAt: string }>(
+  draft: T,
+  fields: Partial<T> | ((at: string) => Partial<T>),
+) => {
+  const at = stampAfter(draft.updatedAt);
+  Object.assign(draft, typeof fields === "function" ? fields(at) : fields, { updatedAt: at });
+};
+
 export const updateTask = (id: string, fields: Partial<Task>) => {
   console.log(`[mutation] updateTask id=${id}`, fields);
-  const at = now();
-  const stamps = taskChangeStamps(fields, at);
   const tx = createOfflineTransaction({ mutationFnName: "syncTasks" });
   tx.mutate(() =>
     tasksCollection.update(id, (draft) =>
-      Object.assign(draft, { ...stamps, ...fields, updatedAt: at }),
+      change(draft, (at) => ({ ...taskChangeStamps(fields, at), ...fields })),
     ),
   );
   console.log("[mutation] optimistic applied, tx queued");
@@ -87,14 +95,14 @@ export const deleteTask = (id: string) => {
 };
 
 // A row read from a collection also carries its virtual $ fields, which the notes API rejects
-const noteRow = ({ id, userId, title, content, taskId, createdAt }: Note): Note => ({
+const noteRow = ({ id, userId, title, content, taskId, createdAt, updatedAt }: Note): Note => ({
   id,
   userId,
   title,
   content,
   taskId,
   createdAt,
-  updatedAt: now(),
+  updatedAt: stampAfter(updatedAt),
 });
 
 // Put back with the $ fields it was read with, a row would keep what they said then for good, and
@@ -103,8 +111,7 @@ const withoutVirtualFields = <T extends object>(row: T) =>
   Object.fromEntries(Object.entries(row).filter(([field]) => !field.startsWith("$"))) as T;
 
 // The server kept the tasks with their shares and notes, so this only puts them back on screen
-// until the restore lands. Each keeps its own updatedAt: a restore isn't an edit, and the server
-// keeps the later of the two, so stamping it now would turn away edits made after the delete.
+// until the restore lands. Each keeps its own updatedAt: a restore isn't an edit.
 const restoreTasks = (tasks: Task[]) => {
   const tx = createOfflineTransaction({ mutationFnName: "restoreTasks" });
   tx.mutate(() => {
@@ -134,11 +141,7 @@ export const addCategory = (
 export const updateCategory = (id: string, fields: Partial<Category>) => {
   console.log(`[mutation] updateCategory id=${id}`, fields);
   const tx = createOfflineTransaction({ mutationFnName: "syncCategories" });
-  tx.mutate(() =>
-    categoriesCollection.update(id, (draft) =>
-      Object.assign(draft, { ...fields, updatedAt: now() }),
-    ),
-  );
+  tx.mutate(() => categoriesCollection.update(id, (draft) => change(draft, fields)));
   console.log("[mutation] optimistic applied, tx queued");
 };
 
@@ -177,9 +180,7 @@ export const deleteCategory = (id: string, tasks: CategoryTaskAction) => {
         tasksCollection.delete(task.id);
       } else if (topLevelIds.has(task.id)) {
         movedIds.push(task.id);
-        tasksCollection.update(task.id, (draft) =>
-          Object.assign(draft, { categoryId: null, updatedAt: now() }),
-        );
+        tasksCollection.update(task.id, (draft) => change(draft, { categoryId: null }));
       } else if (filedByMyShare(task)) {
         unfiledIds.push(task.id);
         tasksCollection.update(task.id, (draft) => fileMyShare(draft, userId, null));
@@ -211,16 +212,19 @@ const restoreCategory = (
     mutationFnName: "restoreCategory",
     metadata: { categoryId: category.id } satisfies CategoryRestoreMetadata,
   });
-  const at = now();
   const transaction = tx.mutate(() => {
-    categoriesCollection.insert({ ...withoutVirtualFields(category), updatedAt: at });
+    categoriesCollection.insert({
+      ...withoutVirtualFields(category),
+      updatedAt: stampAfter(category.updatedAt),
+    });
     for (const task of deleted)
-      tasksCollection.insert({ ...withoutVirtualFields(task), updatedAt: at });
+      tasksCollection.insert({
+        ...withoutVirtualFields(task),
+        updatedAt: stampAfter(task.updatedAt),
+      });
     for (const id of movedIds)
       if (tasksCollection.has(id))
-        tasksCollection.update(id, (draft) =>
-          Object.assign(draft, { categoryId: category.id, updatedAt: at }),
-        );
+        tasksCollection.update(id, (draft) => change(draft, { categoryId: category.id }));
     for (const id of unfiledIds)
       if (tasksCollection.has(id))
         tasksCollection.update(id, (draft) => fileMyShare(draft, userId, category.id));
@@ -245,9 +249,7 @@ export const addNote = (fields: NewNote, id: string = crypto.randomUUID()) => {
 export const updateNote = (id: string, fields: Partial<Note>) => {
   console.log(`[mutation] updateNote id=${id}`, fields);
   const tx = createOfflineTransaction({ mutationFnName: "syncNotes" });
-  tx.mutate(() =>
-    notesCollection.update(id, (draft) => Object.assign(draft, { ...fields, updatedAt: now() })),
-  );
+  tx.mutate(() => notesCollection.update(id, (draft) => change(draft, fields)));
   console.log("[mutation] optimistic applied, tx queued");
 };
 
@@ -294,9 +296,7 @@ export const editMessage = (id: string, content: string) => {
   console.log(`[mutation] editMessage id=${id}`);
   const tx = createOfflineTransaction({ mutationFnName: "syncMessages" });
   return tx.mutate(() =>
-    messagesCollection.update(id, (draft) =>
-      Object.assign(draft, { content, editedAt: now(), updatedAt: now() }),
-    ),
+    messagesCollection.update(id, (draft) => change(draft, (at) => ({ content, editedAt: at }))),
   );
 };
 

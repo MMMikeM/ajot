@@ -29,7 +29,7 @@ beforeEach(async () => {
 describe("scheduling a task's reminder", () => {
   const schedule = async (dueDate: string | null) => {
     await setDueDate(dueDate);
-    await notificationQueueRepo.scheduleReminder("t1");
+    await notificationQueueRepo.scheduleReminders(["t1"]);
   };
 
   test("adds none for a task with no due date", async () => {
@@ -51,16 +51,16 @@ describe("scheduling a task's reminder", () => {
 describe("cancelling a task's reminder", () => {
   test("drops the unsent one once the task has no due date", async () => {
     await setDueDate("2026-11-01");
-    await notificationQueueRepo.scheduleReminder("t1");
+    await notificationQueueRepo.scheduleReminders(["t1"]);
     await setDueDate(null);
-    await notificationQueueRepo.cancelReminder("t1");
+    await notificationQueueRepo.cancelReminders(["t1"]);
     expect(await rows()).toEqual([]);
   });
 
   test("keeps it if the task has been given a due date since", async () => {
     await setDueDate("2026-11-01");
-    await notificationQueueRepo.scheduleReminder("t1");
-    await notificationQueueRepo.cancelReminder("t1");
+    await notificationQueueRepo.scheduleReminders(["t1"]);
+    await notificationQueueRepo.cancelReminders(["t1"]);
     expect(await rows()).toMatchObject([{ scheduledFor: "2026-11-01", sentAt: null }]);
   });
 });
@@ -70,7 +70,7 @@ describe("claiming the reminders due", () => {
 
   beforeEach(async () => {
     await setDueDate("2026-11-01");
-    await notificationQueueRepo.scheduleReminder("t1");
+    await notificationQueueRepo.scheduleReminders(["t1"]);
   });
 
   test("hands each to this run or the next, though reading its task fails", async () => {
@@ -91,7 +91,7 @@ describe("claiming the reminders due", () => {
       { ...other, id: "done", status: "done" },
       { ...other, id: "deleted", deletedAt: at },
     ]);
-    for (const id of ["done", "deleted"]) await notificationQueueRepo.scheduleReminder(id);
+    await notificationQueueRepo.scheduleReminders(["done", "deleted"]);
 
     expect(await notificationQueueRepo.claimDueReminders(at)).toMatchObject([
       { userId: "alice", task: { id: "t1", title, dueDate: "2026-11-01" } },
@@ -102,7 +102,7 @@ describe("claiming the reminders due", () => {
   test("released after the task got a new reminder, stays marked", async () => {
     const [claimed] = await notificationQueueRepo.claimDueReminders(at);
     await setDueDate("2026-11-08");
-    await notificationQueueRepo.scheduleReminder("t1");
+    await notificationQueueRepo.scheduleReminders(["t1"]);
     await notificationQueueRepo.releaseReminders([claimed!.id], at);
     expect(await rows()).toMatchObject([
       { id: claimed!.id, sentAt: at },

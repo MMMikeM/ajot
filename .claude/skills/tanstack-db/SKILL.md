@@ -107,7 +107,9 @@ tx.mutate(() =>
 // Update (immer-like draft)
 const tx = offline.createOfflineTransaction({ mutationFnName: "syncTasks" });
 tx.mutate(() =>
-  tasksCollection.update(id, (draft) => Object.assign(draft, { ...fields, updatedAt: now() })),
+  tasksCollection.update(id, (draft) =>
+    Object.assign(draft, { ...fields, updatedAt: stampAfter(draft.updatedAt) }),
+  ),
 );
 
 // Delete
@@ -121,7 +123,7 @@ tx.mutate(() => tasksCollection.delete(id));
 
 - Always wrap in `offline.createOfflineTransaction()`
 - Never await a `refetch()` in a mutation function in `offline.ts`: write the rows directly and use `refetchLater` (`lib/db/synced-writes.ts`)
-- Always set `updatedAt: now()` on insert and update
+- Always set `updatedAt`: `now()` on insert, and on update `stampAfter(draft.updatedAt)` (`change` in `hooks.ts`), which beats the row's last change even when the device's clock is slow
 - `mutationFnName` maps to sync function: `"syncTasks"`, `"syncCategories"`, `"syncNotes"`
 - IDs: `nanoid()` for tasks/notes, `crypto.randomUUID()` for categories
 
@@ -152,7 +154,7 @@ await offline.waitForInit(); // Wait for storage + outbox replay
 
 | Mistake                                                      | Fix                                                                   |
 | ------------------------------------------------------------ | --------------------------------------------------------------------- |
-| Forgetting `updatedAt: now()` on mutations                   | Server uses LWW; stale timestamps cause 409                           |
+| Forgetting `updatedAt` on mutations, or `now()` on an update | An older stamp loses to the row's last change, and can cause a 409    |
 | Using `tasksCollection.insert()` without offline transaction | Mutation won't sync to server                                         |
 | Accessing `data` without checking `isLoading`                | `data` is `undefined` during load                                     |
 | Mutating draft object directly without `Object.assign`       | Use `Object.assign(draft, fields)` pattern                            |

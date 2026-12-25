@@ -1,41 +1,49 @@
 import { and, eq, inArray, isNull, lte, ne, sql, type SQL } from "drizzle-orm";
 import { createId } from "@paralleldrive/cuid2";
-import { db } from "./client";
+import { db, type DbOrTransaction } from "./client";
 import { notificationQueue, tasks, users } from "./schema";
 
 /**
- * Sets the task's unsent reminder to the due date the task holds as this runs, so two edits at
+ * Sets each task's unsent reminder to the due date the task holds as this runs, so two edits at
  * once leave it on the date the task ends up with.
  */
-export const scheduleReminder = (taskId: string) => upsertReminder(taskId, sql``);
+export const scheduleReminders = (taskIds: string[], q: DbOrTransaction = db) =>
+  upsertReminders(taskIds, sql``, q);
 
 /** Unless the task has had one: a create retried after its reminder went out would send it again. */
-export const scheduleFirstReminder = (taskId: string) =>
-  upsertReminder(
-    taskId,
+export const scheduleFirstReminder = (taskId: string, q: DbOrTransaction) =>
+  upsertReminders(
+    [taskId],
     sql`AND NOT EXISTS (SELECT 1 FROM ${notificationQueue}
       WHERE task_id = ${taskId} AND type = 'reminder-due')`,
+    q,
   );
 
-const upsertReminder = async (taskId: string, unless: SQL) => {
-  await db.run(sql`INSERT INTO ${notificationQueue} (id, user_id, type, task_id, scheduled_for)
-    SELECT ${createId()}, user_id, 'reminder-due', id, due_date FROM ${tasks}
-    WHERE id = ${taskId} AND due_date IS NOT NULL ${unless}
+const upsertReminders = async (taskIds: string[], unless: SQL, q: DbOrTransaction) => {
+  if (taskIds.length === 0) return;
+  const rows = sql.join(
+    taskIds.map((taskId) => sql`(${createId()}, ${taskId})`),
+    sql`, `,
+  );
+  await q.run(sql`INSERT INTO ${notificationQueue} (id, user_id, type, task_id, scheduled_for)
+    SELECT column1, ${tasks.userId}, 'reminder-due', ${tasks.id}, ${tasks.dueDate}
+    FROM (VALUES ${rows}) JOIN ${tasks} ON ${tasks.id} = column2
+    WHERE ${tasks.dueDate} IS NOT NULL ${unless}
     ON CONFLICT (task_id) WHERE type = 'reminder-due' AND sent_at IS NULL
     DO UPDATE SET scheduled_for = excluded.scheduled_for`);
 };
 
-export const cancelReminder = async (taskId: string) => {
-  await db
-    .delete(notificationQueue)
-    .where(
-      and(
-        eq(notificationQueue.taskId, taskId),
-        eq(notificationQueue.type, "reminder-due"),
-        isNull(notificationQueue.sentAt),
-        sql`(SELECT ${tasks.dueDate} FROM ${tasks} WHERE ${tasks.id} = ${taskId}) IS NULL`,
-      ),
-    );
+export const cancelReminders = async (taskIds: string[], q: DbOrTransaction = db) => {
+  if (taskIds.length === 0) return;
+  await q.delete(notificationQueue).where(
+    and(
+      inArray(notificationQueue.taskId, taskIds),
+      eq(notificationQueue.type, "reminder-due"),
+      isNull(notificationQueue.sentAt),
+      sql`(SELECT ${tasks.dueDate} FROM ${tasks}
+          WHERE ${tasks.id} = ${notificationQueue.taskId}) IS NULL`,
+    ),
+  );
 };
 
 type RemindedTask = Pick<typeof tasks.$inferSelect, "id" | "title" | "dueDate">;

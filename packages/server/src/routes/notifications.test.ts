@@ -1,5 +1,4 @@
 import { beforeAll, beforeEach, expect, test, vi } from "vite-plus/test";
-import * as notificationQueueRepo from "../db/notification-queue.repo";
 import * as taskRepo from "../db/task.repo";
 import * as userRepo from "../db/user.repo";
 import { sendNotification } from "../notify";
@@ -49,13 +48,11 @@ beforeAll(() => vi.stubEnv("CRON_SECRET", "cron"));
 
 // Each test's own people, each with a task overdue: the day's digests sent stay sent
 let people: string[] = [];
-let tasksOf: string[] = [];
 let testNumber = 0;
 beforeEach(async () => {
   vi.mocked(sendNotification).mockReset();
   const prefix = `test${++testNumber}`;
   people = [`${prefix}-alice`, `${prefix}-bob`].sort();
-  tasksOf = people.map((id) => `${id}-task`);
   for (const id of people) {
     await userRepo.insert({ id, name: id, username: id, passwordHash: "x" });
     await taskRepo.insert(
@@ -90,7 +87,6 @@ test("a digest whose send fails goes out on the next run, and isn't counted sent
 });
 
 test("two runs at once send each due reminder once, and a later run none", async () => {
-  for (const id of tasksOf) await notificationQueueRepo.scheduleReminder(id);
   const counts = await Promise.all([runCron(), runCron()]);
   expect(sentOf("reminder-due")).toEqual(people);
   expect(counts.reduce((sum, count) => sum + count.reminders, 0)).toBe(2);
@@ -100,11 +96,11 @@ test("two runs at once send each due reminder once, and a later run none", async
 });
 
 test("a reminder whose send fails goes out on the next run", async () => {
-  await notificationQueueRepo.scheduleReminder(tasksOf[0]!);
   failFirstSendOf("reminder-due");
-  expect(await runCron()).toMatchObject({ reminders: 0 });
+  expect(await runCron()).toMatchObject({ reminders: 1 });
+  const [failed] = sendsOf("reminder-due");
 
   expect(await runCron()).toMatchObject({ reminders: 1 });
+  expect(sendsOf("reminder-due").slice(2)).toEqual([failed]);
   expect(await runCron()).toMatchObject({ reminders: 0 });
-  expect(sendsOf("reminder-due")).toEqual([people[0], people[0]]);
 });

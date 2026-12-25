@@ -49,7 +49,8 @@ const as = (userId: string) => {
     edit: (id: string, at: string, fields: object) =>
       send("PUT", "/", { id, updatedAt: at, ...fields }),
     remove: (id: string) => send("DELETE", "/", { id }),
-    historyStatus: async (id: string) => (await send("GET", `/${id}/history`)).status,
+    historyStatus: async (id: string, before?: string) =>
+      (await send("GET", `/${id}/history${before ? `?before=${before}` : ""}`)).status,
     history: async (id: string) => {
       const response = await send("GET", `/${id}/history`);
       expect(response.status).toBe(200);
@@ -95,8 +96,14 @@ test("records only what a write changed", async () => {
   await as("alice").add("rent", day(1));
   expect((await as("alice").add("rent", day(1))).status).toBe(200);
   await as("alice").edit("rent", day(2), { title: "rent" });
-  expect((await as("alice").edit("rent", day(1), { title: "Late" })).status).toBe(409);
   expect(await as("alice").history("rent")).toEqual(["created alice"]);
+  await as("alice").edit("rent", day(5), { title: "Rent" });
+  expect((await as("alice").edit("rent", day(4), { title: "Late" })).status).toBe(409);
+  expect((await as("alice").edit("rent", day(5), { title: "Rent" })).status).toBe(200);
+  expect(await as("alice").history("rent")).toEqual([
+    "changed title rent Rent alice",
+    "created alice",
+  ]);
 
   await as("alice").remove("rent");
   await as("alice").edit("rent", day(3), { deletedAt: null });
@@ -104,6 +111,14 @@ test("records only what a write changed", async () => {
   expect(await as("alice").history("rent")).toEqual([
     "restored alice",
     "deleted alice",
+    "changed title rent Rent alice",
     "created alice",
   ]);
+});
+
+test("refuses a page that isn't one it gave out", async () => {
+  await as("alice").add("page", day(1));
+  for (const before of ["x~foo", "x~1", `${day(1)}~foo`, `${day(1)}~`, day(1)])
+    expect(await as("alice").historyStatus("page", before)).toBe(400);
+  expect(await as("alice").historyStatus("page", `${day(1)}~1`)).toBe(200);
 });
