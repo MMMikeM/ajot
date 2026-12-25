@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { Hash } from "@smithy/hash-node";
 import { HttpRequest } from "@smithy/protocol-http";
 import { SignatureV4 } from "@smithy/signature-v4";
-import { API_PORT, S3_PORT } from "./helpers/stack";
+import { API_PORT, S3_PORT, SLOT } from "./helpers/stack";
 
 // Pinned, so a new image can't change the database or the bucket under the suite
 const IMAGE =
@@ -13,7 +13,7 @@ const IMAGE =
 const S3_IMAGE =
   "versity/versitygw@sha256:89cad13cc981986ee284cbafea4613f9533ce6fd5f37a2c96c4c4fb8adb3a316";
 const S3 = { key: "e2e", secret: "e2e-secret", bucket: "ajot", region: "us-east-1" };
-const LABEL = "ajot-e2e";
+const LABEL = SLOT ? `ajot-e2e-${SLOT}` : "ajot-e2e";
 const ROOT = resolve(import.meta.dirname, "../..");
 
 const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8" }).trim();

@@ -1,7 +1,6 @@
 import { defineConfig } from "@playwright/test";
 import base from "./playwright.config";
-
-const PORT = 4174;
+import { PRERENDER_PORT } from "./helpers/stack";
 
 export default defineConfig({
   ...base,
@@ -9,14 +8,14 @@ export default defineConfig({
   testIgnore: undefined,
   // These need no accounts, and this preview server has no API to make them on
   globalSetup: undefined,
-  use: { ...base.use, baseURL: `http://localhost:${PORT}`, serviceWorkers: "allow" },
+  use: { ...base.use, baseURL: `http://localhost:${PRERENDER_PORT}`, serviceWorkers: "allow" },
   // Both viewports, rather than the main suite's touch specs on mobile
   projects: base.projects?.map((project) => ({ ...project, testMatch: undefined })),
   webServer: {
     // exec, so stopping the server stops vp itself rather than a shell around it
-    command: `exec node_modules/.bin/vp preview --port ${PORT} --strictPort`,
+    command: `exec node_modules/.bin/vp preview --port ${PRERENDER_PORT} --strictPort`,
     cwd: "../client",
-    url: `http://localhost:${PORT}`,
+    url: `http://localhost:${PRERENDER_PORT}`,
     // A server already on this port could be serving an older build
     reuseExistingServer: false,
   },
