@@ -1,4 +1,4 @@
-import { and, eq, getColumns, inArray, lt } from "drizzle-orm";
+import { and, eq, getColumns, inArray, lte } from "drizzle-orm";
 import type { z } from "@hono/zod-openapi";
 import { createInsertSchema, createSelectSchema, createUpdateSchema } from "drizzle-orm/zod";
 import { isoDatetime } from "@newtab-todo/shared/iso-schema";
@@ -111,7 +111,7 @@ export const update = async (
   const [row] = await db
     .update(messages)
     .set({ ...fields, editedAt: fields.editedAt && notAfterNow(fields.editedAt), updatedAt: at })
-    .where(and(eq(messages.id, id), eq(messages.userId, userId), lt(messages.updatedAt, at)))
+    .where(and(eq(messages.id, id), eq(messages.userId, userId), lte(messages.updatedAt, at)))
     .returning(sentColumns);
   if (!row) throw new StaleUpdateError("message", id);
   return row;

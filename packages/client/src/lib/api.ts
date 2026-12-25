@@ -11,8 +11,7 @@ import { markStartup } from "~/lib/startup-timing";
 const ssrFetch = () =>
   Promise.resolve(new Response("[]", { headers: { "content-type": "application/json" } }));
 
-export const apiHeaders = (): Record<string, string> => {
-  const token = getAuthToken();
+export const apiHeaders = (token = getAuthToken()): Record<string, string> => {
   return {
     ...(token && { Authorization: `Bearer ${token}` }),
     "X-Client-Id": clientId,
@@ -33,8 +32,7 @@ const markFirstResponse = (url: string) => {
 
 // What signing can't do: the server the extension sends to can change under the page, and a 401
 // ends the session
-const browserFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-  const token = getAuthToken();
+const browserFetch = async (token: string | null, input: RequestInfo | URL, init?: RequestInit) => {
   // Routes are relative; the extension sends them to the server the user chose
   const url = typeof input === "string" && input.startsWith("/") ? getServerUrl() + input : input;
   const res = await fetch(url, init);
@@ -44,7 +42,19 @@ const browserFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   return res;
 };
 
-export const client = apiClient(
-  { serverUrl: "" },
-  { fetch: typeof window === "undefined" ? ssrFetch : browserFetch, headers: apiHeaders },
-);
+const pageClient = (tokenNow: () => string | null) =>
+  apiClient(
+    { serverUrl: "" },
+    {
+      fetch:
+        typeof window === "undefined"
+          ? ssrFetch
+          : (input, init) => browserFetch(tokenNow(), input, init),
+      headers: () => apiHeaders(tokenNow()),
+    },
+  );
+
+export const client = pageClient(getAuthToken);
+
+/** Signs every request with `token`, whoever is signed in by the time it's sent. */
+export const clientSignedWith = (token: string) => pageClient(() => token);

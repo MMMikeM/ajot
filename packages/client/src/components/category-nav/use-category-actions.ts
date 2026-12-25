@@ -9,6 +9,7 @@ import {
   updateCategory,
   deleteCategory,
 } from "~/lib/db/hooks";
+import { onRefused } from "~/lib/db/offline";
 import { useActiveCategoryId, setActiveCategoryId } from "~/lib/state/active-category";
 import { useCurrentUserId, useOptimisticUserId } from "~/lib/auth/current-user";
 import { categoriesById } from "~/lib/task-holders";
@@ -59,13 +60,10 @@ export const useCategoryActions = () => {
     const wasActive = cat.id === activeCategoryId;
     const { transaction, undo } = deleteCategory(cat.id, tasks);
     const undoToastId = pushUndoToast(title, () => {
-      undo().catch((err) => {
-        console.error("[category] restore failed:", err);
-        toastManager.add({ title: `Couldn't bring back “${cat.name}”. Try again.` });
-      });
+      undo().catch((err) => console.error("[category] restore failed:", err));
       if (wasActive) setActiveCategoryId(cat.id);
     });
-    transaction.when("settled").catch(() => {
+    onRefused(transaction, () => {
       toastManager.close(undoToastId);
       toastManager.add({ title: `Couldn't delete “${cat.name}”. Try again.` });
       if (wasActive) setActiveCategoryId(cat.id);

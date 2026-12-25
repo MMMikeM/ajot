@@ -2,6 +2,7 @@ import { useState } from "react";
 import { CornerLeftUp, UserPlus, UserRound, Users } from "lucide-react";
 import type { Contact, Task } from "~/lib/types";
 import { useContacts, moveToList, updateTask } from "~/lib/db/hooks";
+import { onRefused } from "~/lib/db/offline";
 import { listChoices } from "~/lib/effective-category";
 import { useCategoriesById } from "~/lib/hooks/use-categories-by-id";
 import type { CategoriesById } from "~/lib/task-holders";
@@ -181,9 +182,10 @@ export const SharingField = ({ task, sharing }: { task: Task; sharing: Sharing }
   if (shares.length === 0 && !adding) return offer;
 
   const remove = (share: Task["shares"][number]) =>
-    unshareTask(task.id, share.id)
-      .when("settled")
-      .catch(tellRefused(`Still shared with ${share.sharedWithUser.name}.`));
+    onRefused(
+      unshareTask(task.id, share.id),
+      tellRefused(`Still shared with ${share.sharedWithUser.name}.`),
+    );
 
   return (
     <>
@@ -200,7 +202,7 @@ export const SharingField = ({ task, sharing }: { task: Task; sharing: Sharing }
             </span>
             {isOwner && (
               <RevealGroup>
-                <RevealButton onClick={() => void remove(share)}>Remove</RevealButton>
+                <RevealButton onClick={() => remove(share)}>Remove</RevealButton>
               </RevealGroup>
             )}
           </ItemRow>
@@ -263,9 +265,7 @@ const AddShare = ({ task, sharing }: { task: Task; sharing: Sharing }) => {
 
   const share = ({ contactUser }: Contact) => {
     setSharedWithLastContact(sharing.addableContacts.length === 1);
-    shareTask(task.id, contactUser)
-      .when("settled")
-      .catch(tellRefused(`Not shared with ${contactUser.name}.`));
+    onRefused(shareTask(task.id, contactUser), tellRefused(`Not shared with ${contactUser.name}.`));
   };
 
   return (

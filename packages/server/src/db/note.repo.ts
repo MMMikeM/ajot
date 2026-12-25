@@ -1,4 +1,4 @@
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, lte, sql } from "drizzle-orm";
 import { createInsertSchema, createSelectSchema, createUpdateSchema } from "drizzle-orm/zod";
 import { db } from "./client";
 import { notes } from "./schema";
@@ -73,7 +73,7 @@ export const update = async (
   const [row] = await db
     .update(notes)
     .set({ ...fields, updatedAt: at })
-    .where(and(eq(notes.id, id), eq(notes.userId, userId), lt(notes.updatedAt, at)))
+    .where(and(eq(notes.id, id), eq(notes.userId, userId), lte(notes.updatedAt, at)))
     .returning();
   if (!row) throw new StaleUpdateError("note", id);
   return row;

@@ -1,6 +1,7 @@
 import {
   NonRetriableError,
   type CreateOfflineTransactionOptions,
+  type OfflineConfig,
 } from "@tanstack/offline-transactions";
 import {
   tasksCollection,
@@ -11,21 +12,24 @@ import {
   messagesCollection,
   threadReadsCollection,
 } from "~/lib/db/collections";
-import { client } from "~/lib/api";
+import { clientSignedWith } from "~/lib/api";
 import { errorOf } from "~/lib/api-client";
 import { getAuthToken, subscribeAuthToken } from "~/lib/auth/token";
 import { getCurrentUserId, getSignedInUserId } from "~/lib/auth/current-user";
 import { createOutboxStorage } from "~/lib/db/outbox-storage";
+import { claimRefusal, tellRefusal } from "~/lib/db/refused-edits";
 import { SharedOutboxExecutor } from "~/lib/db/shared-outbox";
 import { tabLeader } from "~/lib/db/tab-leader";
 import { refetchLater, writeAccepted, writeDeleted } from "~/lib/db/synced-writes";
 import type { CategoryTaskAction } from "~/lib/constants";
 import type { Task, ThreadRead } from "~/lib/types";
 import type { ISODateString } from "@newtab-todo/shared/iso";
-import type { Collection } from "@tanstack/db";
+import type { Collection, Transaction } from "@tanstack/db";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- transaction mutation payloads are untyped
 type AnyJson = any;
+
+type Client = ReturnType<typeof clientSignedWith>;
 
 interface ResourceEndpoint {
   $post: (opts: { json: AnyJson }) => Promise<Response>;
@@ -33,14 +37,10 @@ interface ResourceEndpoint {
   $delete: (opts: { json: AnyJson }) => Promise<Response>;
 }
 
-class SessionExpiredError extends Error {}
-
-class HeldForAccountError extends Error {}
-
 const assertOk = async (res: Response): Promise<Response> => {
   if (res.ok) return res;
   // Keep the edit queued: it replays once the user signs in again.
-  if (res.status === 401) throw new SessionExpiredError(await res.text());
+  if (res.status === 401) throw new Error("Session expired");
   if (res.status >= 400 && res.status < 500)
     throw new NonRetriableError((await errorOf(res)) ?? "");
   throw new Error(`Server error ${res.status}`);
@@ -60,12 +60,13 @@ type PendingWrite = {
 const syncMutation =
   (
     name: string,
-    endpoint: ResourceEndpoint,
+    endpointOf: (client: Client) => ResourceEndpoint,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- collections of any row type
     collection: Collection<any, any, any>,
     stripKeys: string[] = [],
   ) =>
-  async (m: PendingWrite) => {
+  async (m: PendingWrite, client: Client) => {
+    const endpoint = endpointOf(client);
     console.log(`[sync:${name}] ${m.type} key=${m.key}`);
 
     if (m.type === "insert") {
@@ -88,7 +89,7 @@ const syncMutation =
       const res = await assertOk(await endpoint.$put({ json: payload }));
       const updated = await res.json();
       console.log(`[sync:${name}] PUT ← 200, writing to synced store`);
-      await collection.utils.writeUpdate(updated as never);
+      await writeAccepted({ type: "update", key: m.key, modified: updated, collection });
     } else if (m.type === "delete") {
       console.log(`[sync:${name}] DELETE → id=${m.key}`);
       await assertDeleted(await endpoint.$delete({ json: { id: m.key } }));
@@ -111,6 +112,23 @@ export const createOfflineTransaction = (options: CreateOfflineTransactionOption
     metadata: { ...options.metadata, accountId: getSignedInUserId() } satisfies AccountMetadata,
   });
 
+/**
+ * For a caller that tells the person itself when the server refuses its edit: `tell` gets the
+ * server's reason. Any other edit, and one whose page has closed since, gets a shared toast
+ * (`refused-edits.ts`).
+ */
+export const onRefused = (transaction: Transaction, tell: (reason: unknown) => void) =>
+  claimRefusal(
+    transaction.id,
+    transaction.when("settled").then(
+      () => {},
+      (reason: unknown) => {
+        // No reason: rolled back with a refused edit to the same row, but still queued
+        if (reason && canSend(transaction.metadata)) tell(reason);
+      },
+    ),
+  );
+
 const accountOf = (metadata: unknown) => (metadata as AccountMetadata | undefined)?.accountId;
 
 const canSend = (metadata: unknown) => {
@@ -120,27 +138,29 @@ const canSend = (metadata: unknown) => {
 
 // A retriable error (not NonRetriableError) keeps the transaction in the IDB outbox and holds the
 // optimistic mutation visible. One queued by another account waits the same way, for that account.
-const assertSignedIn = (metadata: unknown) => {
-  if (!getAuthToken()) throw new Error("Not authenticated");
-  const account = accountOf(metadata);
-  if (account && account !== getSignedInUserId())
-    throw new HeldForAccountError(`Queued by account ${account}`);
+const clientFor = (metadata: unknown) => {
+  const token = getAuthToken();
+  if (!token) throw new Error("Not authenticated");
+  if (!canSend(metadata)) throw new Error(`Queued by account ${accountOf(metadata)}`);
+  // Signed with this token throughout: an edit can take several requests, and someone else may
+  // sign in between them
+  return clientSignedWith(token);
 };
 
 const syncEach =
-  (sync: (m: PendingWrite) => Promise<void>) =>
+  (sync: (m: PendingWrite, client: Client) => Promise<void>) =>
   async ({ transaction }: { transaction: { metadata: unknown; mutations: PendingWrite[] } }) => {
-    assertSignedIn(transaction.metadata);
-    for (const m of transaction.mutations) await sync(m);
+    const client = clientFor(transaction.metadata);
+    for (const m of transaction.mutations) await sync(m, client);
   };
 
-const syncTask = syncMutation("tasks", client.api.tasks, tasksCollection);
-const syncCategory = syncMutation("categories", client.api.categories, categoriesCollection, [
+const syncTask = syncMutation("tasks", ({ api }) => api.tasks, tasksCollection);
+const syncCategory = syncMutation("categories", ({ api }) => api.categories, categoriesCollection, [
   "collaborators",
 ]);
-const syncNote = syncMutation("notes", client.api.notes, notesCollection);
+const syncNote = syncMutation("notes", ({ api }) => api.notes, notesCollection);
 // The server takes the writer from the session and stamps the rest
-const syncMessage = syncMutation("messages", client.api.messages, messagesCollection, [
+const syncMessage = syncMutation("messages", ({ api }) => api.messages, messagesCollection, [
   "userId",
   "user",
   "editedAt",
@@ -149,7 +169,7 @@ const syncMessage = syncMutation("messages", client.api.messages, messagesCollec
 
 // One row per task, keyed by it, and the server only ever moves it forward, so every write is
 // the same upsert. Refused after losing the task, the row is dropped with the rest of it.
-const syncThreadRead = async ({ modified }: PendingWrite) => {
+const syncThreadRead = async ({ modified }: PendingWrite, client: Client) => {
   const { id, readAt } = modified as ThreadRead;
   // A message's received_at, which the server wrote
   const json = { taskId: id, readAt: readAt as ISODateString };
@@ -168,7 +188,7 @@ const deleteTaskWithSubtasks = async ({
 }: {
   transaction: { metadata: Record<string, unknown>; mutations: PendingWrite[] };
 }) => {
-  assertSignedIn(transaction.metadata);
+  const client = clientFor(transaction.metadata);
   const metadata = transaction.metadata as TaskDeleteMetadata | LegacyTaskDeleteMetadata;
   const taskIds = "taskIds" in metadata ? metadata.taskIds : [metadata.taskId];
   for (const taskId of taskIds) {
@@ -183,7 +203,7 @@ const deleteTaskWithSubtasks = async ({
 };
 
 // A delete only hid the task on the server, so Undo clears that rather than adding it again
-const restoreTask = async (m: PendingWrite) => {
+const restoreTask = async (m: PendingWrite, client: Client) => {
   console.log(`[sync:tasks] restore key=${m.key}`);
   const res = await assertOk(
     await client.api.tasks.$put({
@@ -200,9 +220,9 @@ const restoreTasksAndNotes = async ({
 }: {
   transaction: { metadata: unknown; mutations: PendingWrite[] };
 }) => {
-  assertSignedIn(transaction.metadata);
+  const client = clientFor(transaction.metadata);
   for (const m of transaction.mutations)
-    await (m.collection === notesCollection ? syncNote(m) : restoreTask(m));
+    await (m.collection === notesCollection ? syncNote(m, client) : restoreTask(m, client));
 };
 
 export type ShareFilingMetadata = { taskId: string; categoryId: string | null };
@@ -213,14 +233,13 @@ const fileShare = async ({
 }: {
   transaction: { metadata: Record<string, unknown>; mutations: PendingWrite[] };
 }) => {
-  assertSignedIn(transaction.metadata);
+  const client = clientFor(transaction.metadata);
   const { taskId, categoryId } = transaction.metadata as ShareFilingMetadata;
   console.log(`[sync:tasks] file share → task=${taskId} list=${categoryId}`);
   await assertOk(await client.api.tasks.share.$put({ json: { taskId, categoryId } }));
   const [filed] = transaction.mutations;
-  // Gone meanwhile, deleted by its owner: there's no row left to file
-  if (filed && tasksCollection.has(taskId))
-    await tasksCollection.utils.writeUpdate({ id: taskId, shares: filed.modified.shares } as never);
+  if (filed)
+    await writeAccepted({ ...filed, modified: { id: taskId, shares: filed.modified.shares } });
 };
 
 export type ShareTaskMetadata = {
@@ -235,7 +254,7 @@ const shareTask = async ({
 }: {
   transaction: { metadata: Record<string, unknown>; mutations: PendingWrite[] };
 }) => {
-  assertSignedIn(transaction.metadata);
+  const client = clientFor(transaction.metadata);
   const json = transaction.metadata as ShareTaskMetadata;
   console.log(`[sync:tasks] share → task=${json.taskId}`);
   const res = await assertOk(await client.api.tasks.share.$post({ json }));
@@ -256,7 +275,7 @@ const unshareTask = async ({
 }: {
   transaction: { metadata: Record<string, unknown>; mutations: PendingWrite[] };
 }) => {
-  assertSignedIn(transaction.metadata);
+  const client = clientFor(transaction.metadata);
   const { id } = transaction.metadata as UnshareTaskMetadata;
   console.log(`[sync:tasks] unshare → share=${id}`);
   const res = await assertDeleted(await client.api.tasks.share.$delete({ json: { id } }));
@@ -279,7 +298,7 @@ const deleteCategoryWithTasks = async ({
 }: {
   transaction: { metadata: Record<string, unknown>; mutations: PendingWrite[] };
 }) => {
-  assertSignedIn(transaction.metadata);
+  const client = clientFor(transaction.metadata);
   const { categoryId, tasks, taskIds } = transaction.metadata as CategoryDeleteMetadata;
   console.log(`[sync:categories] DELETE → id=${categoryId} tasks=${tasks}`);
   await assertDeleted(
@@ -297,7 +316,7 @@ const restoreCategoryWithTasks = async ({
 }: {
   transaction: { metadata: Record<string, unknown>; mutations: PendingWrite[] };
 }) => {
-  assertSignedIn(transaction.metadata);
+  const client = clientFor(transaction.metadata);
   const { categoryId } = transaction.metadata as CategoryRestoreMetadata;
   console.log(`[sync:categories] restore → id=${categoryId}`);
   const res = await assertOk(
@@ -318,7 +337,7 @@ const removeContact = async ({
 }: {
   transaction: { metadata: Record<string, unknown> };
 }) => {
-  assertSignedIn(transaction.metadata);
+  const client = clientFor(transaction.metadata);
   const { contactId } = transaction.metadata as ContactRemovalMetadata;
   console.log(`[sync:contacts] DELETE → id=${contactId}`);
   await assertDeleted(await client.api.contacts[":id"].$delete({ param: { id: contactId } }));
@@ -331,7 +350,7 @@ const restoreContact = async ({
 }: {
   transaction: { metadata: Record<string, unknown>; mutations: PendingWrite[] };
 }) => {
-  assertSignedIn(transaction.metadata);
+  const client = clientFor(transaction.metadata);
   const { contactId } = transaction.metadata as ContactRemovalMetadata;
   console.log(`[sync:contacts] restore → id=${contactId}`);
   await assertOk(await client.api.contacts[":id"].restore.$post({ param: { id: contactId } }));
@@ -351,7 +370,7 @@ const deleteAttachment = async ({
 }: {
   transaction: { metadata: unknown; mutations: PendingWrite[] };
 }) => {
-  assertSignedIn(transaction.metadata);
+  const client = clientFor(transaction.metadata);
   for (const m of transaction.mutations) {
     console.log(`[sync:attachments] DELETE → id=${m.key}`);
     await assertAttachmentGone(await client.api.attachments.$delete({ json: { id: m.key } }));
@@ -365,13 +384,34 @@ const restoreAttachment = async ({
 }: {
   transaction: { metadata: unknown; mutations: PendingWrite[] };
 }) => {
-  assertSignedIn(transaction.metadata);
+  const client = clientFor(transaction.metadata);
   for (const m of transaction.mutations) {
     console.log(`[sync:attachments] restore → id=${m.key}`);
     const res = await assertOk(await client.api.attachments.$put({ json: { id: m.key } }));
     await attachmentsCollection.utils.writeUpsert(await res.json());
   }
 };
+
+/** Whose an edit is once it's sent: one queued signed out goes with whoever is signed in. */
+const senderOf = (metadata: unknown) => accountOf(metadata) ?? getSignedInUserId();
+
+const tellingRefusals = (mutationFns: OfflineConfig["mutationFns"]): OfflineConfig["mutationFns"] =>
+  Object.fromEntries(
+    Object.entries(mutationFns).map(([mutationFnName, send]) => [
+      mutationFnName,
+      async (params) => {
+        const { id, metadata, mutations } = params.transaction;
+        const sender = senderOf(metadata);
+        try {
+          return await send(params);
+        } catch (err) {
+          if (err instanceof NonRetriableError)
+            await tellRefusal({ id, mutationFnName, mutations }, sender, err.message);
+          throw err;
+        }
+      },
+    ]),
+  );
 
 export const offline = new SharedOutboxExecutor({
   leaderElection: tabLeader(),
@@ -386,7 +426,7 @@ export const offline = new SharedOutboxExecutor({
     messages: messagesCollection,
     threadReads: threadReadsCollection,
   },
-  mutationFns: {
+  mutationFns: tellingRefusals({
     syncTasks: syncEach(syncTask),
     syncCategories: syncEach(syncCategory),
     syncNotes: syncEach(syncNote),
@@ -403,10 +443,13 @@ export const offline = new SharedOutboxExecutor({
     restoreContact,
     deleteAttachment,
     restoreAttachment,
-  },
-  // The default policy drops any error whose message contains "401" or "403", so decide by type.
-  shouldRetry: (error) =>
-    error instanceof SessionExpiredError || error instanceof HeldForAccountError ? true : undefined,
+  }),
+  // Queued by another tab on a newer build than this one, which drops it
+  onUnknownMutationFn: (mutationFnName, { id, metadata, mutations }) =>
+    void tellRefusal({ id, mutationFnName, mutations }, senderOf(metadata), ""),
+  // Only a refusal, a NonRetriableError, may drop an edit, since only that is told. The default
+  // policy also drops one whose error happens to hold a "403", as an id in it can.
+  shouldRetry: () => true,
 });
 
 offline.waitForInit().catch(console.error);

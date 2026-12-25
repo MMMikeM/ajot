@@ -123,6 +123,7 @@ tx.mutate(() => tasksCollection.delete(id));
 
 - Always wrap in `offline.createOfflineTransaction()`
 - Never await a `refetch()` in a mutation function in `offline.ts`: write the rows directly and use `refetchLater` (`lib/db/synced-writes.ts`)
+- An edit the server refuses is told by a shared toast (`lib/db/refused-edits.ts`). A caller that tells the person itself passes the transaction to `onRefused` (`lib/db/offline.ts`), never its own `when("settled")` handler, which would tell it twice
 - Always set `updatedAt`: `now()` on insert, and on update `stampAfter(draft.updatedAt)` (`change` in `hooks.ts`), which beats the row's last change even when the device's clock is slow
 - `mutationFnName` maps to sync function: `"syncTasks"`, `"syncCategories"`, `"syncNotes"`
 - IDs: `nanoid()` for tasks/notes, `crypto.randomUUID()` for categories

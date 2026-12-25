@@ -1,4 +1,4 @@
-import { and, eq, getColumns, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, getColumns, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import { createInsertSchema, createSelectSchema, createUpdateSchema } from "drizzle-orm/zod";
 import { z } from "@hono/zod-openapi";
 import { db, inTransaction, type DbOrTransaction } from "./client";
@@ -158,7 +158,7 @@ export const update = async (id: string, updatedAt: string, fields: Partial<Inse
   const [row] = await db
     .update(categories)
     .set({ ...fields, sortOrder: keptSortOrder(fields.sortOrder), updatedAt: at })
-    .where(and(eq(categories.id, id), lt(categories.updatedAt, at)))
+    .where(and(eq(categories.id, id), lte(categories.updatedAt, at)))
     .returning(sentColumns);
   if (!row) throw new StaleUpdateError("category", id);
   return row;

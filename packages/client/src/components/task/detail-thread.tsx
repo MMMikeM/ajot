@@ -8,6 +8,7 @@ import {
   markThreadRead,
   useMessages,
 } from "~/lib/db/hooks";
+import { onRefused } from "~/lib/db/offline";
 import { useCurrentUser } from "~/lib/auth/current-user";
 import { Textarea } from "~/components/ui/field";
 import { Button } from "~/components/ui/button";
@@ -91,7 +92,7 @@ const Bubble = ({
   showName: boolean;
 }) => {
   const { editing, start, field } = useInlineEdit(message.content, (content) =>
-    editMessage(message.id, content).when("settled").catch(sendFailed(content)),
+    onRefused(editMessage(message.id, content), sendFailed(content)),
   );
   const sending = isSending(message);
   const footer = [
@@ -280,9 +281,10 @@ export const Composer = ({ task, people }: { task: Task; people: ThreadPeople })
   const send = () => {
     const content = value.trim();
     if (!content) return;
-    addMessage({ taskId: task.id, content, user: { id: me.id, name: me.name } })
-      .when("settled")
-      .catch(sendFailed(content));
+    onRefused(
+      addMessage({ taskId: task.id, content, user: { id: me.id, name: me.name } }),
+      sendFailed(content),
+    );
     setValue("");
     requestAnimationFrame(() => autoGrow(fieldRef.current));
   };

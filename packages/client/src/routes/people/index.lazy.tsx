@@ -3,6 +3,7 @@ import { Toast } from "@base-ui/react/toast";
 import { createLazyFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
 import { removeContact, useContacts } from "~/lib/db/hooks";
+import { onRefused } from "~/lib/db/offline";
 import { pushUndoToast } from "~/lib/undo-toast";
 import type { Contact } from "~/lib/types";
 import { useIsDesk } from "~/lib/hooks/use-is-desk";
@@ -29,12 +30,9 @@ export function PeoplePage() {
     const name = contact.contactUser.name;
     const { transaction, undo } = removeContact(contact.id);
     const undoToastId = pushUndoToast({ before: "Removed ", name }, () => {
-      undo().catch((err) => {
-        console.error("[contacts] restore failed:", err);
-        toastManager.add({ title: `Couldn't bring back ${name}` });
-      });
+      undo().catch((err) => console.error("[contacts] restore failed:", err));
     });
-    transaction.when("settled").catch((err) => {
+    onRefused(transaction, (err) => {
       console.error("[contacts] remove failed:", err);
       toastManager.close(undoToastId);
       toastManager.add({ title: `Couldn't remove ${name}. Try again.` });
