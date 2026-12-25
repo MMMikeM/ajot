@@ -8,7 +8,7 @@ import { apiRequest } from "./helpers/api";
 
 const APP_SHELL_MAIN_CLASS = "max-w-sm";
 
-test.beforeEach(async ({ page, user1Auth }) => {
+test.beforeEach(async ({ page, user1Auth, isMobile }) => {
   // Tasks first: the server won't delete a category that still has tasks
   const tasks = await apiRequest<{ id: string; parentId: string | null }[]>(
     "GET",
@@ -35,11 +35,8 @@ test.beforeEach(async ({ page, user1Auth }) => {
   await signIn(page, user1Auth);
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForSelector("#add-task-input", { timeout: 10000 });
-  // CategoryMobileSheet is lazy — wait for trigger on mobile (no-op on desktop)
-  await page
-    .locator('[data-testid="category-nav-trigger"]')
-    .waitFor({ timeout: 3000 })
-    .catch(() => {});
+  // CategoryMobileSheet is lazy, and desktop has the sidebar instead
+  if (isMobile) await page.getByTestId("category-nav-trigger").waitFor();
 });
 
 test("desktop: Settings link in the sidebar opens Settings", async ({ page, isMobile }) => {

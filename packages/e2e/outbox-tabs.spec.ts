@@ -247,8 +247,10 @@ test.describe("a tab whose connection to the browser's database has died", () =>
 
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(taskRow(page, "Second after it died")).toBeVisible();
-    await page.waitForTimeout(1500);
-    expect(sent).toHaveLength(2);
+    // Sent in order, so either of the others sent again would go before this one
+    await addTask(page, "After reloading");
+    await expect.poll(() => sent).toContain("POST After reloading");
+    expect(sent).toHaveLength(3);
   });
 
   test("lets another tab send, and shows what the server refuses", async ({ context }) => {
@@ -281,8 +283,10 @@ test.describe("a tab whose connection to the browser's database has died", () =>
     await expect.poll(() => leads(second.page)).toBe(true);
     await second.page.reload({ waitUntil: "domcontentloaded" });
     await expect(taskRow(second.page, "Saved before it died")).toBeVisible();
-    await second.page.waitForTimeout(1500);
-    expect(sent()).toEqual(["POST Saved before it died"]);
+    // Sent in order, so the other sent again would go before this one
+    await addTask(second.page, "After reloading");
+    await expect.poll(sent).toContain("POST After reloading");
+    expect(sent()).toEqual(["POST Saved before it died", "POST After reloading"]);
   });
 
   test("sends nothing twice when it leads again", async ({ context }) => {

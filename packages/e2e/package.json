@@ -8,6 +8,8 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
+    "@newtab-todo/server": "workspace:*",
+    "@newtab-todo/shared": "workspace:*",
     "@playwright/test": "^1.65.0",
     "@smithy/hash-node": "4.5.2",
     "@smithy/protocol-http": "5.6.2",

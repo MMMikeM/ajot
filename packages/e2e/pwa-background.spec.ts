@@ -1,8 +1,7 @@
 import type { BrowserContext, Page, Worker } from "@playwright/test";
-import { test, expect } from "./fixtures";
+import { test, expect, watchContext } from "./fixtures";
 import { apiRequest } from "./helpers/api";
 import { signIn } from "./helpers/auth";
-import { watchCsp } from "./helpers/csp";
 import {
   deliverPush,
   dispatchPeriodicSync,
@@ -22,7 +21,7 @@ const ORIGIN = `http://localhost:${PREVIEW_PORT}`;
 
 let context: BrowserContext;
 let worker: Worker;
-let expectNoViolations: () => void;
+let expectClean: () => void;
 
 const addTask = (token: string, title: string) => {
   const now = new Date().toISOString();
@@ -32,7 +31,7 @@ const addTask = (token: string, title: string) => {
 
 test.beforeEach(async ({ browser, user1Auth }) => {
   context = await browser.newContext({ baseURL: ORIGIN });
-  expectNoViolations = await watchCsp(context);
+  expectClean = await watchContext(context);
   // The "changes" push shows a notification, which needs the permission
   await context.grantPermissions(["notifications"], { origin: ORIGIN });
   const page = await context.newPage();
@@ -47,7 +46,7 @@ test.beforeEach(async ({ browser, user1Auth }) => {
 });
 
 test.afterEach(async () => {
-  expectNoViolations();
+  expectClean();
   await context.close();
 });
 
@@ -85,18 +84,20 @@ test.describe("the PWA's worker saves the lists for the next launch", () => {
     const title = `Saved from the push ${Date.now()}`;
     // As the server sends a new task (routes/tasks.ts): its row, with the lists the page reads
     const task = { ...(await addTask(user1Auth.token, title)), subtasks: [], shares: [] };
-    const pushRows = (userId: string, data: object) =>
-      deliverPush(context, ORIGIN, {
-        type: "changes",
-        rows: { userId, events: [{ model: "tasks", action: "insert", data }] },
-      });
+    const push = (userId: string, data: object) => ({
+      type: "changes",
+      rows: { userId, events: [{ model: "tasks", action: "insert", data }] },
+    });
     await context.setOffline(true);
 
     const foreign = `Another account's ${Date.now()}`;
-    await pushRows("someone-else", { ...task, id: crypto.randomUUID(), title: foreign });
-    // Delivering the next push stops the worker, so let it finish this one first
-    await new Promise((done) => setTimeout(done, 1_000));
-    await pushRows(user1Auth.userId, task);
+    // The worker saves pushes' rows one at a time, so the second's are there once the first is done
+    await deliverPush(
+      context,
+      ORIGIN,
+      push("someone-else", { ...task, id: crypto.randomUUID(), title: foreign }),
+      push(user1Auth.userId, task),
+    );
     await expect.poll(() => savedTitles(worker)).toContain(title);
     expect(await savedTitles(worker)).not.toContain(foreign);
 

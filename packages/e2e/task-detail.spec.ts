@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "./fixtures";
 import { createTask, tapAddLine } from "./helpers/app";
 import { apiRequest, ensureMutualContacts } from "./helpers/api";
+import { savedLists } from "./helpers/device";
 
 const openFirstTaskDetail = async (page: Parameters<typeof createTask>[0]) => {
   await page.locator("[data-task-id]").first().click();
@@ -8,6 +9,10 @@ const openFirstTaskDetail = async (page: Parameters<typeof createTask>[0]) => {
   // Brief settle — drawer animation
   await page.waitForTimeout(300);
 };
+
+/** Loaded, so the sheet has people to offer, offline too. */
+const waitForContacts = (page: Page) =>
+  expect.poll(async () => (await savedLists(page)).contacts).toContainEqual(expect.anything());
 
 const drawer = (page: Parameters<typeof createTask>[0]) =>
   page.locator('[data-slot="drawer-content"]');
@@ -34,7 +39,7 @@ test.describe("task detail — functionality", () => {
     await ensureMutualContacts(user1Auth.token, user2Auth.token);
     await createTask(page, "Shared with Bob");
     await page.waitForSelector("[data-task-id]");
-    await page.waitForTimeout(1000); // contacts collection hydrate
+    await waitForContacts(page);
     await openFirstTaskDetail(page);
     await tapAddLine(drawer(page), "Share");
 
@@ -49,7 +54,15 @@ test.describe("task detail — functionality", () => {
     await expect(d.getByText(user2Auth.name, { exact: true })).toBeVisible();
     // Once the share comes back, the picker's items change without Bob
     await expect(d.getByRole("combobox", { name: "Share with" })).toBeVisible();
-    await page.waitForTimeout(1000);
+    // Goes out behind any second share the change set off
+    const details = d.getByRole("textbox", { name: "Details" });
+    const saved = page.waitForResponse(
+      (res) => res.request().method() === "PUT" && new URL(res.url()).pathname === "/api/tasks",
+    );
+    await details.click();
+    await details.fill("Written after sharing");
+    await details.blur();
+    await saved;
     expect(shares).toEqual([expect.objectContaining({ username: user2Auth.username })]);
     await expect(d.locator(".text-destructive")).toHaveCount(0);
   });
@@ -72,7 +85,7 @@ test.describe("task detail — functionality", () => {
     user1Auth,
     user2Auth,
   }) => {
-    await page.waitForTimeout(1000); // contacts collection hydrate
+    await waitForContacts(page);
     let letAddThrough = () => {};
     const held = new Promise<void>((resolve) => (letAddThrough = resolve));
     await page.route("**/api/tasks", async (route) => {
@@ -97,7 +110,11 @@ test.describe("task detail — functionality", () => {
   }) => {
     await createTask(page, "Shared offline");
     await expect.poll(() => sharedWith(user1Auth.token, "Shared offline")).toEqual([]);
-    await page.waitForTimeout(1000); // contacts collection hydrate, and the sheet's chunk
+    await waitForContacts(page);
+    // The sheet's chunk too, which offline couldn't load
+    await openFirstTaskDetail(page);
+    await page.keyboard.press("Escape");
+    await expect(drawer(page)).toHaveCount(0);
     const answers: string[] = [];
     page.on("response", (response) => {
       if (new URL(response.url()).pathname === "/api/tasks/share")
@@ -119,7 +136,7 @@ test.describe("task detail — functionality", () => {
     user1Page: page,
     user2Auth,
   }) => {
-    await page.waitForTimeout(1000); // contacts collection hydrate
+    await waitForContacts(page);
     const error = "Only your contacts can be added.";
     await page.route("**/api/tasks/share", (route) =>
       route.fulfill({ status: 400, json: { error } }),

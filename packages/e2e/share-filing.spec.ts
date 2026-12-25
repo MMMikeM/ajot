@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
-import { openListPicker, startsWith } from "./helpers/app";
+import { createTask, openListPicker, startsWith } from "./helpers/app";
 import type { AuthResult } from "./helpers/auth";
 import {
   addCollaborator,
@@ -179,12 +179,13 @@ test("in someone else's list you're in, neither the sheet nor a drag moves it, s
   await shareTask(alice.token, shared!.id, bob.username);
   await page.goto(`/list/${ourList.id}`);
   await expect(page.getByRole("heading", { level: 2 })).toContainText("Ours");
+  for (const title of titles) await expect(rowOf(page, title)).toBeVisible();
 
   await page.context().setOffline(true);
   const writes: string[] = [];
   page.on("request", (request) => {
     if (request.method() !== "GET" && request.url().includes("/api/tasks"))
-      writes.push(request.url());
+      writes.push(`${request.method()} ${request.postData()}`);
   });
   for (const title of titles) {
     await page.getByRole("button", { name: startsWith(title) }).click();
@@ -202,15 +203,19 @@ test("in someone else's list you're in, neither the sheet nor a drag moves it, s
   }
 
   await page.context().setOffline(false);
-  // Long enough for anything queued offline to have been sent
-  await page.waitForTimeout(2_000);
+  // Edits go out in order, so a move queued offline would be sent before this
+  const later = `Added after ${id}`;
+  await createTask(page, later);
+  await expect
+    .poll(async () => (await tasksOf(bob.token)).map((t) => t.title), { timeout: 15_000 })
+    .toContain(later);
   const tasks = await tasksOf(bob.token);
   for (const title of titles) {
     const task = tasks.find((t) => t.title === title)!;
     expect(task.categoryId).toBe(ourList.id);
     expect(task.shares.every((s) => s.categoryId === null)).toBe(true);
   }
-  expect(writes).toEqual([]);
+  expect(writes).toEqual([expect.stringContaining(later)]);
 });
 
 test("a task in your own list stays there, even when it's also shared with you", async ({

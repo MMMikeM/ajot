@@ -68,7 +68,9 @@ test("ticking again during the hold cancels the move", async ({ page }) => {
 
   await checkbox.click();
   await checkbox.click();
-  await page.waitForTimeout(700);
+  // Ticked after it and held as long, so the first would have left by the time this one has
+  await row(page, "Pick up dry cleaning").getByRole("checkbox").click();
+  await expect(row(page, "Pick up dry cleaning")).toHaveCount(0);
 
   await expect(checkbox).toHaveAttribute("aria-checked", "false");
   await expect(target).toBeVisible();

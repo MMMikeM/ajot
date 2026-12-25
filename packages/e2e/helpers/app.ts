@@ -1,10 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
 
-export const waitForAppReady = async (page: Page): Promise<void> => {
-  await page.goto("/", { waitUntil: "domcontentloaded" });
-  await page.waitForSelector("#add-task-input", { timeout: 10000 });
-};
-
 export const createTask = async (page: Page, text: string): Promise<void> => {
   await page.fill("#add-task-input", text);
   await page.keyboard.press("Enter");
@@ -24,27 +19,6 @@ export const createCategory = async (
     await page.locator('input[placeholder="List name..."]').fill(name);
   }
   await page.keyboard.press("Enter");
-};
-
-export const clearLocalStorage = async (page: Page): Promise<void> => {
-  await page.evaluate(() => localStorage.clear());
-};
-
-export const clearIDB = async (page: Page): Promise<void> => {
-  await page.evaluate(async () => {
-    const dbs = (await indexedDB.databases?.()) ?? [];
-    await Promise.all(
-      dbs.map(({ name }) =>
-        name
-          ? new Promise<void>((res, rej) => {
-              const req = indexedDB.deleteDatabase(name);
-              req.onsuccess = () => res();
-              req.onerror = () => rej(req.error);
-            })
-          : Promise.resolve(),
-      ),
-    );
-  });
 };
 
 /** A pattern for a name that begins with `text`, as a task row's button is named after its title */

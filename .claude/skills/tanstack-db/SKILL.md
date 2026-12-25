@@ -13,14 +13,17 @@ TanStack DB provides local-first reactive collections with offline-first sync. T
 
 ### Collections
 
-Four collections in `packages/client/src/lib/db/collections.ts`:
+Seven collections in `packages/client/src/lib/db/collections.ts`, each keyed by its row's `id`, with the row types in `lib/types.ts`:
 
-| Collection             | Key          | Type                |
-| ---------------------- | ------------ | ------------------- |
-| `tasksCollection`      | `task.id`    | `TaskWithRelations` |
-| `categoriesCollection` | `cat.id`     | `CategoryWithOwner` |
-| `notesCollection`      | `note.id`    | `NoteSelect`        |
-| `contactsCollection`   | `contact.id` | `ContactWithUser`   |
+| Collection              | Row type     | One row is                                              |
+| ----------------------- | ------------ | ------------------------------------------------------- |
+| `tasksCollection`       | `Task`       | a task or subtask, with its shares                      |
+| `categoriesCollection`  | `Category`   | a list, with its collaborators                          |
+| `notesCollection`       | `Note`       | a note on a task                                        |
+| `contactsCollection`    | `Contact`    | someone you can share with                              |
+| `attachmentsCollection` | `Attachment` | a file on a task                                        |
+| `messagesCollection`    | `Message`    | a message in a task's conversation                      |
+| `threadReadsCollection` | `ThreadRead` | how far you've read a conversation, under its task's id |
 
 Creation pattern:
 
@@ -96,16 +99,16 @@ For the full offline transactions API (OfflineExecutor, outbox, leader election,
 This project wraps mutations in offline transactions for deferred server sync:
 
 ```ts
-import { offline } from "~/lib/db/offline";
+import { createOfflineTransaction } from "~/lib/db/offline";
 
 // Insert
-const tx = offline.createOfflineTransaction({ mutationFnName: "syncTasks" });
+const tx = createOfflineTransaction({ mutationFnName: "syncTasks" });
 tx.mutate(() =>
   tasksCollection.insert({ ...fields, id: nanoid(), createdAt: now(), updatedAt: now() }),
 );
 
 // Update (immer-like draft)
-const tx = offline.createOfflineTransaction({ mutationFnName: "syncTasks" });
+const tx = createOfflineTransaction({ mutationFnName: "syncTasks" });
 tx.mutate(() =>
   tasksCollection.update(id, (draft) =>
     Object.assign(draft, { ...fields, updatedAt: stampAfter(draft.updatedAt) }),
@@ -113,7 +116,7 @@ tx.mutate(() =>
 );
 
 // Delete
-const tx = offline.createOfflineTransaction({ mutationFnName: "syncTasks" });
+const tx = createOfflineTransaction({ mutationFnName: "syncTasks" });
 tx.mutate(() => tasksCollection.delete(id));
 ```
 
@@ -121,12 +124,12 @@ tx.mutate(() => tasksCollection.delete(id));
 
 **Rules:**
 
-- Always wrap in `offline.createOfflineTransaction()`
+- Always wrap in `createOfflineTransaction()` from `lib/db/offline.ts`, never the executor's own `offline.createOfflineTransaction()`: the wrapper records whose edit it is, and one that doesn't say is sent by whoever signs in next
 - Never await a `refetch()` in a mutation function in `offline.ts`: write the rows directly and use `refetchLater` (`lib/db/synced-writes.ts`)
 - An edit the server refuses is told by a shared toast (`lib/db/refused-edits.ts`). A caller that tells the person itself passes the transaction to `onRefused` (`lib/db/offline.ts`), never its own `when("settled")` handler, which would tell it twice
 - Always set `updatedAt`: `now()` on insert, and on update `stampAfter(draft.updatedAt)` (`change` in `hooks.ts`), which beats the row's last change even when the device's clock is slow
-- `mutationFnName` maps to sync function: `"syncTasks"`, `"syncCategories"`, `"syncNotes"`
-- IDs: `nanoid()` for tasks/notes, `crypto.randomUUID()` for categories
+- `mutationFnName` is a key of `mutationFns` in `offline.ts`. `"syncTasks"`, `"syncCategories"`, `"syncNotes"`, `"syncMessages"` and `"syncThreadReads"` send the rows as changed; what the server does in one request of its own (deleting a task with its subtasks, sharing, filing, restoring) has a key of its own
+- IDs: `nanoid()` for tasks, `crypto.randomUUID()` for everything else
 
 ### SSE Sync Writes
 
@@ -153,10 +156,10 @@ await offline.waitForInit(); // Wait for storage + outbox replay
 
 ## Common Mistakes
 
-| Mistake                                                      | Fix                                                                   |
-| ------------------------------------------------------------ | --------------------------------------------------------------------- |
-| Forgetting `updatedAt` on mutations, or `now()` on an update | An older stamp loses to the row's last change, and can cause a 409    |
-| Using `tasksCollection.insert()` without offline transaction | Mutation won't sync to server                                         |
-| Accessing `data` without checking `isLoading`                | `data` is `undefined` during load                                     |
-| Mutating draft object directly without `Object.assign`       | Use `Object.assign(draft, fields)` pattern                            |
-| Using wrong `mutationFnName`                                 | Must match keys in `offline.ts`: syncTasks, syncCategories, syncNotes |
+| Mistake                                                      | Fix                                                                |
+| ------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Forgetting `updatedAt` on mutations, or `now()` on an update | An older stamp loses to the row's last change, and can cause a 409 |
+| Using `tasksCollection.insert()` without offline transaction | Mutation won't sync to server                                      |
+| Accessing `data` without checking `isLoading`                | `data` is `undefined` during load                                  |
+| Mutating draft object directly without `Object.assign`       | Use `Object.assign(draft, fields)` pattern                         |
+| Using wrong `mutationFnName`                                 | Must be a key of `mutationFns` in `offline.ts`                     |

@@ -52,11 +52,9 @@ test("a chunk that stays missing doesn't reload in a loop", async ({ page }, tes
   await page.waitForSelector("[data-task-id]");
   armed = true;
   await page.getByRole("link", { name: "People" }).click();
-  await page.waitForTimeout(1500);
-  if (!page.url().includes("people")) await page.getByRole("link", { name: "People" }).click();
-  await page.waitForTimeout(1500);
+  // Shown once the reloaded page is refused too and leaves it at that
+  await expect(page.getByText("Something went wrong!")).toBeVisible();
 
-  expect(refused).toBeGreaterThan(0);
-  // The first load, and at most the one reload
-  expect(loads).toBeLessThanOrEqual(2);
+  expect(refused).toBeGreaterThan(1);
+  expect(loads, "the first load and one reload").toBe(2);
 });

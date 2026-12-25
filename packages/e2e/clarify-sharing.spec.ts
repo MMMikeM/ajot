@@ -61,7 +61,7 @@ test("wide initials fit inside the face", async ({ page }) => {
     description: null,
     status: "todo",
     dueDate: null,
-    sortOrder: "a00",
+    sortOrder: "a0",
     assigneeId: assignee.id,
     createdAt: "2026-09-20T09:00:00.000Z",
     updatedAt: "2026-09-20T09:00:00.000Z",

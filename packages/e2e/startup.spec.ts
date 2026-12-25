@@ -1,18 +1,21 @@
 import { test, expect } from "./fixtures";
 import { taskRow as row } from "./helpers/app";
+import { savedLists } from "./helpers/device";
 import { dueLabel, openList } from "./helpers/mock-api";
 
 test("tasks saved on the device show before a slow server answers", async ({ page }) => {
   await openList(page);
-  // Saved to IndexedDB by now; the next load's fetch takes far longer than the assertion allows
-  await page.waitForTimeout(1000);
-  await page.route("**/api/tasks", async (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
-    await new Promise((resolve) => setTimeout(resolve, 5000));
-    await route.fallback();
+  await expect
+    .poll(async () => (await savedLists(page)).tasks)
+    .toContainEqual(expect.objectContaining({ title: expect.stringMatching(/^Book flights/) }));
+  let asked = false;
+  await page.route("**/api/tasks", () => {
+    asked = true;
   });
   await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(row(page, "Book flights")).toBeVisible({ timeout: 1500 });
+  await expect(row(page, "Book flights")).toBeVisible();
+  // Only the saved list could have shown it: the server was asked and never answered
+  await expect.poll(() => asked).toBe(true);
 });
 
 test("the app still starts when IndexedDB is refused, as with site data blocked", async ({

@@ -1,9 +1,10 @@
 import { chromium, type BrowserContext, type Worker } from "@playwright/test";
 import { resolve } from "node:path";
-import { test, expect } from "./fixtures";
+import { test, expect, watchContext } from "./fixtures";
 import { addList, apiRequest, ensureMutualContacts, tasksOf, uploadImage } from "./helpers/api";
 import { getOrCreateUser, type AuthResult } from "./helpers/auth";
 import { deliverPush, queueUpload, savedTitles } from "./helpers/background";
+import { expectEditsToSurviveFlight } from "./helpers/flight-mode";
 import { API_PORT } from "./helpers/stack";
 import { USER_1 } from "./helpers/users";
 
@@ -16,6 +17,7 @@ const SERVER_URL = `http://localhost:${API_PORT}`;
 let context: BrowserContext;
 let background: Worker;
 let extensionUrl: string;
+let expectClean: () => void;
 
 test.beforeEach(async () => {
   context = await chromium.launchPersistentContext("", {
@@ -23,12 +25,16 @@ test.beforeEach(async () => {
     channel: "chromium",
     args: [`--disable-extensions-except=${EXTENSION_DIR}`, `--load-extension=${EXTENSION_DIR}`],
   });
+  expectClean = await watchContext(context);
   background = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   // URL.origin is "null" for a scheme Node doesn't know
   extensionUrl = `chrome-extension://${new URL(background.url()).host}`;
 });
 
-test.afterEach(() => context.close());
+test.afterEach(async () => {
+  expectClean();
+  await context.close();
+});
 
 const addTask = (token: string, title: string) => {
   const now = new Date().toISOString();
@@ -52,11 +58,9 @@ const signInBackground = (auth: AuthResult) =>
     { token: auth.token, serverUrl: SERVER_URL, userId: auth.userId },
   );
 
-/** A new tab in flight mode, so it can only show what was saved. */
-const openInFlightMode = async (auth: AuthResult, path = "index.html") => {
-  await context.setOffline(true);
-  // What signIn() sets, before the first load: signed out, the tab would save empty lists
-  await context.addInitScript(
+// What signIn() sets, before the first load: signed out, the tab would save empty lists
+const signInTabs = (auth: AuthResult) =>
+  context.addInitScript(
     ({ userId, token, name, username, serverUrl }) => {
       localStorage.setItem("newtab-todo-token", token);
       localStorage.setItem("newtab-todo-server-url", serverUrl);
@@ -66,10 +70,26 @@ const openInFlightMode = async (auth: AuthResult, path = "index.html") => {
     },
     { ...auth, serverUrl: SERVER_URL },
   );
+
+const openTab = async (path = "index.html") => {
   const page = await context.newPage();
   await page.goto(`${extensionUrl}/${path}`);
   return page;
 };
+
+/** A new tab in flight mode, so it can only show what was saved. */
+const openInFlightMode = async (auth: AuthResult, path?: string) => {
+  await context.setOffline(true);
+  await signInTabs(auth);
+  return openTab(path);
+};
+
+test("edits made offline are there in the next new tab, and are sent once", async ({
+  user1Auth,
+}) => {
+  await signInTabs(user1Auth);
+  await expectEditsToSurviveFlight(context, user1Auth.token, openTab);
+});
 
 test.describe("the extension's background saves the lists for the next new tab", () => {
   test("on sign-in, with no tab open", async ({ user1Auth }) => {

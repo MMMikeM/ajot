@@ -26,13 +26,15 @@ const wakeWorker = async (
   await blank.close();
 };
 
-export const deliverPush = (context: BrowserContext, origin: string, payload: object) =>
+/** Several go to the one worker, in turn. */
+export const deliverPush = (context: BrowserContext, origin: string, ...payloads: object[]) =>
   wakeWorker(context, origin, async (cdp, registrationId) => {
-    await cdp.send("ServiceWorker.deliverPushMessage", {
-      origin,
-      registrationId,
-      data: JSON.stringify(payload),
-    });
+    for (const payload of payloads)
+      await cdp.send("ServiceWorker.deliverPushMessage", {
+        origin,
+        registrationId,
+        data: JSON.stringify(payload),
+      });
   });
 
 export const dispatchPeriodicSync = (context: BrowserContext, origin: string, tag: string) =>
@@ -55,7 +57,7 @@ export const dispatchSync = (context: BrowserContext, origin: string, tag: strin
  * `retryAt`, one waiting until then after a failed send.
  */
 export const queueUpload = (
-  worker: Worker,
+  worker: Pick<Worker, "evaluate">,
   {
     id,
     taskId,

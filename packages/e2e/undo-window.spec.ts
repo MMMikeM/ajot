@@ -14,18 +14,29 @@ const hide = (page: Page, hidden: boolean) =>
     document.dispatchEvent(new Event("visibilitychange"));
   })()`);
 
+/** Not one already closing, which is still in the page while it slides away. */
+const openToast = (page: Page) =>
+  page.locator("[data-toast-undo]:not([data-ending-style])", {
+    hasText: "“Pick up dry cleaning” done",
+  });
+
+// Longer than any toast stays, on the page's own clock
+const wait = (page: Page) => page.clock.fastForward(20_000);
+
+test.beforeEach(({ page }) => page.clock.install());
+
 test("waits while the page is hidden, as when switching apps", async ({ page }) => {
-  test.slow();
   await openList(page);
   await row(page, "Pick up dry cleaning").getByRole("checkbox").click();
-  const toast = page.locator("[data-toast-undo]", { hasText: "“Pick up dry cleaning” done" });
+  const toast = openToast(page);
   await expect(toast).toBeVisible();
 
   await hide(page, true);
-  await page.waitForTimeout(9000);
+  await wait(page);
   await hide(page, false);
   await expect(toast).toBeVisible();
-  await expect(toast).toHaveCount(0, { timeout: 10_000 });
+  await wait(page);
+  await expect(toast).toHaveCount(0);
 });
 
 test("pauses without sending the window a blur or focus of its own", async ({ page }) => {
@@ -39,28 +50,29 @@ test("pauses without sending the window a blur or focus of its own", async ({ pa
     document.hasFocus = () => false;
   })()`);
   await row(page, "Pick up dry cleaning").getByRole("checkbox").click();
-  const toast = page.locator("[data-toast-undo]", { hasText: "“Pick up dry cleaning” done" });
+  const toast = openToast(page);
   await expect(toast).toBeVisible();
   await hide(page, true);
   await hide(page, false);
   expect(await page.evaluate("window.__focusEvents")).toBe(0);
-  await expect(toast).toHaveCount(0, { timeout: 10_000 });
+  await wait(page);
+  await expect(toast).toHaveCount(0);
 });
 
 test("stays paused while the page shows but another window has focus", async ({ page }) => {
   // As on Android in split screen, with the other app focused
-  test.slow();
   await openList(page);
   await row(page, "Pick up dry cleaning").getByRole("checkbox").click();
-  const toast = page.locator("[data-toast-undo]", { hasText: "“Pick up dry cleaning” done" });
+  const toast = openToast(page);
   await expect(toast).toBeVisible();
 
   await page.evaluate(() => window.dispatchEvent(new FocusEvent("blur")));
   await hide(page, true);
   await hide(page, false);
-  await page.waitForTimeout(9000);
+  await wait(page);
   await expect(toast).toBeVisible();
 
   await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
-  await expect(toast).toHaveCount(0, { timeout: 10_000 });
+  await wait(page);
+  await expect(toast).toHaveCount(0);
 });

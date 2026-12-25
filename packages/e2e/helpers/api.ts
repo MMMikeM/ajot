@@ -111,16 +111,6 @@ export const ensureMutualContacts = async (token1: string, token2: string): Prom
   }
 };
 
-/** Faster than the UI, and leaves nothing in the client's outbox. */
-export const deleteAllTasksInCategory = async (
-  token: string,
-  categoryId: string,
-): Promise<void> => {
-  const tasks = await tasksOf(token);
-  const targets = tasks.filter((t) => t.categoryId === categoryId);
-  await Promise.all(targets.map((t) => apiRequest("DELETE", "/api/tasks", { id: t.id }, token)));
-};
-
 // A 1×1 PNG, which a page can show as a thumbnail
 const PIXEL = Uint8Array.from(
   atob(

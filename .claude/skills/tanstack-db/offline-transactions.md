@@ -2,6 +2,8 @@
 
 `@tanstack/offline-transactions` orchestrates a persistent outbox (IndexedDB/localStorage), leader election (WebLocks/BroadcastChannel), retry with backoff, and connectivity detection.
 
+**This page describes the library.** This project runs `SharedOutboxExecutor` (`lib/db/shared-outbox.ts`) instead, where every tab saves its edits to the one outbox and the leader sends them.
+
 ## Setup
 
 ```ts
@@ -36,7 +38,7 @@ tx.mutate(() => {
 tx.commit();
 ```
 
-Non-leader tabs fall back to `createTransaction` directly (no offline persistence).
+In the library, a tab that isn't the leader falls back to `createTransaction`, which sends straight away and saves nothing for later. Here `SharedOutboxExecutor` overrides this method, so those tabs queue too.
 
 ### createOfflineAction
 
@@ -51,7 +53,7 @@ const addTodo = executor.createOfflineAction({
 addTodo({ text: "Buy milk" });
 ```
 
-Non-leader tabs fall back to `createOptimisticAction` directly.
+A tab that isn't the leader falls back to `createOptimisticAction`, and `SharedOutboxExecutor` doesn't override this one: don't use it here, or an edit made offline in a second tab is lost.
 
 ## Architecture
 
@@ -75,11 +77,11 @@ Non-leader tabs fall back to `createOptimisticAction` directly.
 
 ### Leader election
 
-Only one tab processes the outbox. Non-leader tabs use regular `createTransaction`/`createOptimisticAction` (online-only).
+Only one tab processes the outbox. In the library the others are online-only; here they save to it for the leader to send, and send themselves once they lead.
 
 ```ts
 executor.isOfflineEnabled; // true only if leader AND storage available
-executor.mode; // "offline" | "online-only"
+executor.mode; // "offline" | "online-only", whether there's storage: a non-leader reads "offline" too
 ```
 
 ## Error Handling

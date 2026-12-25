@@ -134,8 +134,10 @@ queryFn: async ({ queryKey }) => {
 
 ### Direct Writes vs Query Sync
 
-If `queryFn` returns conflicting data, query data takes precedence. To prevent:
+Whichever started later wins, row by row:
 
-1. Use `{ refetch: false }` in persistence handlers
-2. Set appropriate `staleTime`
-3. Design `queryFn` for incremental updates
+- A fetch that was already running when the write was made keeps the written rows, and takes only the others from its result.
+- A fetch that starts after the write replaces them with what `queryFn` returns. If the server may not have the write yet, prevent that fetch:
+  1. Use `{ refetch: false }` in persistence handlers
+  2. Set appropriate `staleTime`
+  3. Design `queryFn` for incremental updates

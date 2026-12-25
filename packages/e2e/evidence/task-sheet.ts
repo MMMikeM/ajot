@@ -53,7 +53,7 @@ const data = () => {
     id: "t-pack",
     title: "Pack for the trip",
     status: "done",
-    sortOrder: "b0",
+    sortOrder: "b00",
   };
   const charger = {
     ...d.tasks[6],
@@ -61,7 +61,7 @@ const data = () => {
     title: "Phone charger",
     status: "done",
     parentId: "t-pack",
-    sortOrder: "b1",
+    sortOrder: "b01",
   };
   d.tasks.push(packing, charger);
   const extra = ["Garden", "Reading", "Errands", "Birthday party"].map((name, i) => ({

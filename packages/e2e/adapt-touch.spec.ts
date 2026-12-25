@@ -357,6 +357,13 @@ const longPressDrag = async (page: Page, from: Point, to: Point) => {
   await send("touchEnd");
 };
 
+/** Any move the last gesture made was drawn before this task is. */
+const addTaskAfter = async (page: Page) => {
+  await page.fill("#add-task-input", "Added after the gesture");
+  await page.keyboard.press("Enter");
+  await expect(row(page, "Added after the gesture")).toBeVisible();
+};
+
 test.describe("dragging on touch", () => {
   // eslint-disable-next-line no-empty-pattern
   test.beforeEach(({}, testInfo) => {
@@ -384,7 +391,7 @@ test.describe("dragging on touch", () => {
     for (let i = 1; i <= 10; i++) await send("touchMove", at.x, at.y - i * 12);
     await send("touchEnd");
 
-    await page.waitForTimeout(300);
+    await addTaskAfter(page);
     expect(await isAbove(page, "Call the plumber", "Renew passport")).toBe(true);
   });
 
@@ -410,7 +417,7 @@ test.describe("dragging on touch", () => {
     );
 
     // On its way out it passes its sibling, which may swap them; it just mustn't leave
-    await page.waitForTimeout(300);
+    await addTaskAfter(page);
     expect(new Set(await subtaskOrder(page))).toEqual(new Set([FARES, BAGGAGE]));
     await expect(page.locator(`li > [data-task-id="${FARES}"]`)).toHaveCount(0);
   });

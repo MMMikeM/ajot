@@ -238,7 +238,7 @@ React: `useLiveQueryEffect({ query, onEnter, skipInitial }, [deps])` — auto-di
 
 Every query result row includes read-only virtual props:
 
-- `$synced`: `true` when confirmed by sync, `false` when optimistic
+- `$hasPendingWrites`: `true` while the row has an optimistic change of this page's own. `false` doesn't mean the server has it
 - `$origin`: `"local"` or `"remote"`
 - `$key`, `$collectionId`
 

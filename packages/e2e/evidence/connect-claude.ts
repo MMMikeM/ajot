@@ -2,6 +2,7 @@
 //   npx tsx evidence/connect-claude.ts --url http://localhost:5173 --out .evidence/connect-claude
 import { mkdirSync } from "node:fs";
 import { chromium, devices, type Browser, type Page } from "@playwright/test";
+import { startEventStream } from "../helpers/event-stream";
 import { mockApi } from "../helpers/mock-api";
 
 const arg = (name: string) => {
@@ -57,6 +58,7 @@ const fresh = async (
   });
   const page = await context.newPage();
   await mockApi(page);
+  await stream.holdOpen(page);
   await page.route("**/api/push/preferences**", (route) =>
     route.fulfill({ json: { muted: [], urgent: true } }),
   );
@@ -80,6 +82,7 @@ const fresh = async (
   await context.close();
 };
 
+const stream = await startEventStream();
 const browser = await chromium.launch();
 for (const [label, device] of [
   ["phone", phone],
@@ -100,3 +103,4 @@ for (const [label, device] of [
   });
 }
 await browser.close();
+stream.close();

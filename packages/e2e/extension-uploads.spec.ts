@@ -1,6 +1,6 @@
 import { chromium, type BrowserContext, type Worker } from "@playwright/test";
 import { resolve } from "node:path";
-import { test, expect } from "./fixtures";
+import { test, expect, watchContext } from "./fixtures";
 import { addTask, apiRequest } from "./helpers/api";
 import { deliverPush, queueUpload } from "./helpers/background";
 import { API_PORT } from "./helpers/stack";
@@ -11,6 +11,7 @@ const EXTENSION_DIR = resolve(import.meta.dirname, "../client/dist-extension/chr
 
 let context: BrowserContext;
 let background: Worker;
+let expectClean: () => void;
 
 test.beforeEach(async () => {
   context = await chromium.launchPersistentContext("", {
@@ -18,10 +19,14 @@ test.beforeEach(async () => {
     channel: "chromium",
     args: [`--disable-extensions-except=${EXTENSION_DIR}`, `--load-extension=${EXTENSION_DIR}`],
   });
+  expectClean = await watchContext(context);
   background = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
 });
 
-test.afterEach(() => context.close());
+test.afterEach(async () => {
+  expectClean();
+  await context.close();
+});
 
 declare const chrome: {
   storage: { local: { set: (items: Record<string, string>) => Promise<void> } };

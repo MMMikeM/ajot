@@ -1,8 +1,11 @@
 import type { Page } from "@playwright/test";
+import { isSortKey, keyAfter } from "@newtab-todo/shared/sort-order";
+import { serverRoutes } from "./server-routes";
 
 /**
  * Serves /api/* from in-memory fixtures and signs the page in: specs and screenshots
- * need only the Vite dev server. SSE gets a 204 so the client stops reconnecting.
+ * need only the Vite dev server. It answers only what the server has a route for. SSE gets a 204,
+ * so the page reads as Offline: `startEventStream` holds it open instead.
  */
 
 export const MOCK_ME = { id: "u-mike", name: "Mike Murray", username: "mike" };
@@ -60,7 +63,7 @@ export const mockData = () => {
       description: null as string | null,
       status: "todo",
       dueDate: null as string | null,
-      sortOrder: `a${n.toString(36).padStart(2, "0")}`,
+      sortOrder: `a0${(n + 1).toString(36)}`,
       createdAt: TIMESTAMP,
       updatedAt: TIMESTAMP,
       editedAt: null as string | null,
@@ -182,8 +185,7 @@ export const withLongInbox = (data: MockData, count = 18) => {
       description: null,
       dueDate: null,
       shares: [],
-      // Valid fractional-index keys after the fixtures' own: addTask can't order after a malformed one
-      sortOrder: `a${(40 + i).toString(36)}`,
+      sortOrder: keyAfter(data.tasks.map((t) => t.sortOrder)),
     });
   return data;
 };
@@ -222,6 +224,15 @@ export const mockApi = async (
     attachments = false,
   }: MockApiOptions = {},
 ) => {
+  const refused = [...data.tasks, ...data.categories].filter(
+    (row) => row.sortOrder !== null && !isSortKey(row.sortOrder),
+  );
+  if (refused.length > 0)
+    throw new Error(
+      `The database refuses these sort keys: ${refused.map((row) => `${row.id} "${row.sortOrder}"`).join(", ")}`,
+    );
+  const routes = await serverRoutes();
+
   await page.addInitScript(
     ({ me, signedIn, swipeHintSeen }) => {
       if (signedIn) {
@@ -301,6 +312,10 @@ export const mockApi = async (
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    if (!routes.has(request.method(), path)) {
+      await route.fulfill({ status: 501, headers: cors, json: {} });
+      throw new Error(`The server has no route for ${request.method()} ${path}`);
+    }
     if (path === "/api/events/ticket")
       return route.fulfill({ headers: cors, json: { ticket: "mock-ticket" } });
     if (path.startsWith("/api/events"))

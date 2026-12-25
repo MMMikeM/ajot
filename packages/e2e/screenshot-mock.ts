@@ -1,4 +1,5 @@
 import { chromium, type Page } from "@playwright/test";
+import { startEventStream } from "./helpers/event-stream";
 import { forBothViewports, reportViolations, type A11yViolation } from "./helpers/screenshot";
 import { mockApi } from "./helpers/mock-api";
 
@@ -13,8 +14,15 @@ const isMobile = (page: Page) => page.viewportSize()?.width === 390;
 const row = (page: Page, title: string) =>
   page.locator("[data-task-id]", { hasText: title }).first();
 
-const openList = async (page: Page) => {
+const stream = await startEventStream();
+
+const mockConnected = async (page: Page) => {
   await mockApi(page);
+  await stream.holdOpen(page);
+};
+
+const openList = async (page: Page) => {
+  await mockConnected(page);
   await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("[data-task-id]", { timeout: 15000 });
   await page.waitForTimeout(600);
@@ -72,7 +80,7 @@ const scenes: Record<string, (page: Page) => Promise<void>> = {
     await page.waitForTimeout(700);
   },
   "mock-people": async (page) => {
-    await mockApi(page);
+    await mockConnected(page);
     await page.goto(`${BASE_URL}/people`, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(1200);
   },
@@ -92,6 +100,7 @@ for (const [name, setup] of Object.entries(scenes)) {
 }
 
 await browser.close();
+stream.close();
 
 const exitCode = reportViolations(a11yViolations);
 console.log("Done.");

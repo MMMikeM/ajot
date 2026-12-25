@@ -34,11 +34,15 @@ test("a task added to a long list on the phone scrolls into view clear of the in
 // off screen
 test("a task added on desktop leaves the page where it is", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "desktop layout");
+  // Any scroll to the row is then done as it shows, not eased over the next half second
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await openList(page, { data: withLongInbox(mockData()) });
   await addTask(page, "Water the basil");
 
   await expect(page.locator("[data-task-id]", { hasText: "Water the basil" })).toHaveCount(1);
-  await page.waitForTimeout(500);
+  await page.evaluate(
+    () => new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted))),
+  );
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await expect(page.locator("#add-task-input")).toBeInViewport();
 });

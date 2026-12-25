@@ -13,10 +13,10 @@ test("a task is still added when a neighbour's sortOrder is malformed", async ({
   const last = data.tasks
     .filter((t) => !t.parentId && !t.categoryId && t.status !== "done")
     .at(-1)!;
-  // Sorts after every valid key, and fractional-indexing throws on it
-  last.sortOrder = "a10";
   const added: { title?: string; sortOrder?: string }[] = [];
   await mockApi(page, { data });
+  // Sorts after every valid key, and fractional-indexing throws on it. mockApi would refuse it.
+  last.sortOrder = "a10";
   await page.route("**/api/tasks", (route) => {
     if (route.request().method() === "POST") added.push(route.request().postDataJSON());
     return route.fallback();

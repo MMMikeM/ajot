@@ -29,6 +29,7 @@ export default defineConfig({
     "update-reload.spec.ts",
     "extension.spec.ts",
     "extension-uploads.spec.ts",
+    "flight-mode.spec.ts",
     "pwa-background.spec.ts",
   ],
   outputDir: ".output",

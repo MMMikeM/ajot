@@ -7,6 +7,7 @@
  */
 
 import { chromium, devices, type Locator, type Page } from "@playwright/test";
+import { keyAfter } from "@newtab-todo/shared/sort-order";
 import { mockApi, mockData } from "./helpers/mock-api";
 
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:4174";
@@ -27,9 +28,10 @@ const MOBILE = flags.mobile === "true";
 const withExtraTasks = () => {
   const data = mockData();
   const [template] = data.tasks;
+  let sortOrder = keyAfter(data.tasks.map((t) => t.sortOrder));
   for (let i = 0; i < EXTRA_TASKS; i++) {
     const id = `bench-${i}`;
-    const sortOrder = `b${i.toString(36).padStart(3, "0")}`;
+    sortOrder = keyAfter([sortOrder]);
     data.tasks.push({ ...template!, id, title: `Bench task ${i}`, description: null, sortOrder });
     if (i % 5 === 0) {
       for (const n of [0, 1]) {
@@ -39,7 +41,7 @@ const withExtraTasks = () => {
           parentId: id,
           title: `Bench subtask ${i}.${n}`,
           description: null,
-          sortOrder: `${sortOrder}${n}`,
+          sortOrder: `${sortOrder}${n + 1}`,
         });
       }
     }

@@ -1,20 +1,13 @@
 import { type BrowserContext } from "@playwright/test";
 import { test, expect, type Page } from "./fixtures";
-import { mockApi, mockData } from "./helpers/mock-api";
+import { createTask, taskRow } from "./helpers/app";
+import { queueUpload } from "./helpers/background";
+import { queuedEdits, savedFiles, savedLists } from "./helpers/device";
+import { MOCK_ME, MOCK_SARAH, mockApi, mockData, noteOn } from "./helpers/mock-api";
 
 test.use({ serviceWorkers: "block" });
 
 const ALEX = { id: "u-alex", name: "Alex Doe", username: "alex" };
-
-const savedTasks = (page: Page) =>
-  page.evaluate(`new Promise((resolve) => {
-    const open = indexedDB.open("newtab-todo-snapshot");
-    open.onsuccess = () => {
-      const db = open.result;
-      const get = db.transaction("queries").objectStore("queries").get("tasks");
-      get.onsuccess = () => { resolve(get.result?.length ?? 0); db.close(); };
-    };
-  })`);
 
 // mockApi signs in on every load; a page reloaded after signing out must stay signed out
 const signInOnce = (page: Page) =>
@@ -58,24 +51,143 @@ const openAsAlex = async (
   return page;
 };
 
+const PASSPORT = "Renew passport";
+const PHOTO = "att-photo";
+const WAITING = "att-waiting";
+
+/** The mock's lists with a row in every one, so none is saved empty. */
+const withEveryList = () => {
+  const data = mockData();
+  const task = data.tasks.find((t) => t.title === PASSPORT)!;
+  const { id: taskId, createdAt, updatedAt } = task;
+  data.notes = [noteOn(task, "The old number is in the drawer")];
+  data.messages = [
+    {
+      id: "m-1",
+      taskId,
+      userId: MOCK_SARAH.id,
+      user: MOCK_SARAH,
+      content: "Bring two photos",
+      createdAt,
+      updatedAt,
+      receivedAt: createdAt,
+      editedAt: null,
+    },
+  ];
+  data.threadReads = [{ id: taskId, readAt: createdAt }];
+  data.attachments = [
+    {
+      id: PHOTO,
+      taskId,
+      uploaderId: MOCK_ME.id,
+      name: "photo.png",
+      mimeType: "image/png",
+      size: 1,
+      thumbhash: null,
+      hasThumb: true,
+      uploadedAt: createdAt,
+      deletedAt: null,
+      createdAt,
+      updatedAt,
+    },
+  ];
+  return data;
+};
+
+/** An attachment's file and thumbnail as this device keeps them once it has shown them. */
+const keepFile = (page: Page, id: string, userId: string) =>
+  page.evaluate(
+    ({ id, userId }) =>
+      new Promise<void>((done, fail) => {
+        const open = indexedDB.open("ajot-files");
+        open.onerror = () => fail(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction("blobs", "readwrite");
+          for (const variant of ["file", "thumb"])
+            tx.objectStore("blobs").put(
+              { blob: new Blob(["x"]), userId, pinned: false, savedAt: Date.now() },
+              `${id}:${variant}`,
+            );
+          tx.oncomplete = () => {
+            db.close();
+            done();
+          };
+          tx.onerror = () => fail(tx.error);
+        };
+      }),
+    { id, userId },
+  );
+
+test("signing out leaves nothing of the account's on the device but what it hasn't sent", async ({
+  page,
+}) => {
+  await mockApi(page, { data: withEveryList() });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  // Its sheet reads the lists the task list doesn't
+  await page.getByRole("button", { name: PASSPORT }).click();
+  await expect(page.getByText("Bring two photos")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect
+    .poll(async () => Object.keys(await savedLists(page)))
+    .toEqual([
+      "attachments",
+      "categories",
+      "contacts",
+      "messages",
+      "notes",
+      "owner",
+      "session",
+      "session-device",
+      "session-user",
+      "tasks",
+      "threadReads",
+    ]);
+  await keepFile(page, PHOTO, MOCK_ME.id);
+  // Its bytes may exist nowhere else
+  await queueUpload(page, {
+    id: WAITING,
+    taskId: "t-6",
+    uploaderId: MOCK_ME.id,
+    text: "not sent yet",
+  });
+  await page.route("**/api/tasks", (route) =>
+    route.request().method() === "POST" ? route.fulfill({ status: 503 }) : route.fallback(),
+  );
+  await createTask(page, "Not sent yet");
+  await expect(taskRow(page, "Not sent yet")).toBeVisible();
+  expect(await savedFiles(page)).toHaveLength(3);
+
+  await signOut(page);
+  await expect
+    .poll(async () => Object.entries(await savedLists(page)).filter(([, value]) => value))
+    .toEqual([["session-device", expect.any(String)]]);
+  await expect.poll(() => savedFiles(page)).toEqual([`${WAITING}:file`]);
+  // Kept for the account's next sign-in, out of sight
+  await expect(taskRow(page, "Not sent yet")).toHaveCount(0);
+  expect(await queuedEdits(page)).toHaveLength(1);
+});
+
 test("the next account doesn't open on the lists the last one saved", async ({ context }) => {
   const page = await context.newPage();
   await mockApi(page);
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await expect(page.getByText("Renew passport")).toBeVisible();
-  await expect.poll(() => savedTasks(page)).toBeGreaterThan(0);
+  await expect(page.getByText(PASSPORT)).toBeVisible();
+  await expect.poll(async () => (await savedLists(page)).tasks).toBeDefined();
 
   await signOut(page);
-  await expect(page.getByText("Renew passport")).toBeHidden();
+  await expect(page.getByText(PASSPORT)).toBeHidden();
   await expect(page.getByText("Groceries")).toBeHidden();
-  await expect.poll(() => savedTasks(page)).toBe(0);
+  await expect.poll(async () => (await savedLists(page)).tasks).toBeUndefined();
   // Left open, it would refetch with Alex's token from the mock, which answers with Mike's lists
   await page.close();
 
   // Mike's tasks aren't in Alex's Inbox anyway, but the lists would be in the sidebar
   const next = await openAsAlex(context);
-  await next.waitForTimeout(500);
-  await expect(next.getByText("Groceries")).toBeHidden();
+  // Alex's account shows once the page has read what's saved and drawn it
+  await next.getByRole("button", { name: /^Sync settings/ }).click();
+  await expect(next.getByText("Alex Doe")).toBeVisible();
+  await expect(next.getByText("Groceries")).toHaveCount(0);
 });
 
 test("signing out with no service worker and no answer from the server is immediate", async ({
@@ -175,15 +287,17 @@ test("edits queued by one account are never sent as the next", async ({ context 
   await signOut(page);
   await page.close();
 
-  const sent: unknown[] = [];
+  const sent: string[] = [];
   const next = await openAsAlex(context, (path, method, body) => {
     if (method === "GET") return [];
-    if (path === "/api/tasks" && method === "POST") sent.push(body);
+    if (path === "/api/tasks" && method === "POST") sent.push((body as { title: string }).title);
     return body ?? {};
   });
-  await next.waitForTimeout(1500);
+  // Edits go out in order, so Mike's would be sent before this
+  await createTask(next, "Alex's own task");
+  await expect.poll(() => sent).toContain("Alex's own task");
+  expect(sent).toEqual(["Alex's own task"]);
   await expect(next.getByText("Mike's unsent task")).toBeHidden();
-  expect(sent).toEqual([]);
 
   await next.close();
   const back = await context.newPage();
@@ -308,9 +422,15 @@ test("someone else signing in over edits a lapsed session left opens on their li
 }) => {
   await signInOnce(page);
   await mockApi(page, { signedIn: false });
-  await page.route("**/api/tasks", (route) =>
-    route.request().method() === "POST" ? route.fulfill({ status: 401 }) : route.fallback(),
-  );
+  const sentAsAlex: string[] = [];
+  await page.route("**/api/tasks", (route) => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.fallback();
+    if (request.headers().authorization !== "Bearer alex-token")
+      return route.fulfill({ status: 401 });
+    sentAsAlex.push((request.postDataJSON() as { title: string }).title);
+    return route.fallback();
+  });
   await page.route("**/api/auth/login", (route) =>
     route.fulfill({
       json: { userId: ALEX.id, token: "alex-token", name: ALEX.name, username: ALEX.username },
@@ -328,8 +448,9 @@ test("someone else signing in over edits a lapsed session left opens on their li
   await page.getByRole("button", { name: "Sign in" }).click();
   // It starts again, so Mike's edit leaves the screen, on the list rather than the form
   await expect(page.getByText("Added as it expired")).toBeHidden();
-  await expect(page.locator("#add-task-input")).toBeVisible();
-  await page.waitForTimeout(500);
+  await createTask(page, "Alex's own task");
+  await expect.poll(() => sentAsAlex).toContain("Alex's own task");
+  expect(sentAsAlex).toEqual(["Alex's own task"]);
   await expect(page.locator("#add-task-input")).toBeVisible();
 });
 
@@ -384,6 +505,9 @@ test("edits queued in one tab are never sent as the account another tab signs in
 
   await expect(tabA.getByText("Plan the garden")).toBeVisible();
   await expect(tabA.getByText("Mike's unsent task")).toBeHidden();
-  await tabA.waitForTimeout(1500);
-  expect(postedTasks.filter((t) => t.token === "alex-token")).toEqual([]);
+  // Each is refused and tried again, in order, so Mike's would hold this one up
+  await createTask(tabA, "Alex's own task");
+  const sentAsAlex = () =>
+    new Set(postedTasks.filter((t) => t.token === "alex-token").map((t) => t.title));
+  await expect.poll(sentAsAlex).toEqual(new Set(["Alex's own task"]));
 });

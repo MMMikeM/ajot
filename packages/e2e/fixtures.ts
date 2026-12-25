@@ -1,18 +1,14 @@
-import { test as base, type Page } from "@playwright/test";
+import { test as base, type BrowserContext, type Page } from "@playwright/test";
 import { watchCsp } from "./helpers/csp";
+import { watchRoutes } from "./helpers/server-routes";
 import { ensureMutualContacts } from "./helpers/api";
 import { getOrCreateUser, signIn, type AuthResult } from "./helpers/auth";
-import { waitForAppReady } from "./helpers/app";
-import { createSyncTracker, type SyncTracker } from "./helpers/sync";
 import { USER_1, USER_2, type TestUser } from "./helpers/users";
 
 type Fixtures = {
-  /** Navigated to "/" and ready — use for unauthenticated tests. */
-  appPage: Page;
   user1Page: Page;
   /** In an isolated browser context, so localStorage is not shared with user1Page. */
   user2Page: Page;
-  syncTracker: SyncTracker;
 };
 
 type WorkerFixtures = {
@@ -29,16 +25,21 @@ const forWorker = (user: TestUser, workerIndex: number): TestUser => ({
   username: `${user.username}_${workerIndex}`,
 });
 
+/** For a context a spec opens itself, which the fixtures don't watch. Call what it returns last. */
+export const watchContext = async (context: BrowserContext) => {
+  const expectNoViolations = await watchCsp(context);
+  const expectKnownRoutes = await watchRoutes(context);
+  return () => {
+    expectNoViolations();
+    expectKnownRoutes();
+  };
+};
+
 export const test = base.extend<Fixtures, WorkerFixtures>({
   context: async ({ context }, use) => {
-    const expectNoViolations = await watchCsp(context);
+    const expectClean = await watchContext(context);
     await use(context);
-    expectNoViolations();
-  },
-
-  appPage: async ({ page }, use) => {
-    await waitForAppReady(page);
-    await use(page);
+    expectClean();
   },
 
   user1Auth: [
@@ -69,21 +70,15 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
 
   user2Page: async ({ browser, user2Auth }, use) => {
     const context = await browser.newContext();
-    const expectNoViolations = await watchCsp(context);
+    const expectClean = await watchContext(context);
     const page = await context.newPage();
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await signIn(page, user2Auth);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForSelector("#add-task-input", { timeout: 10000 });
     await use(page);
-    expectNoViolations();
+    expectClean();
     await context.close();
-  },
-
-  syncTracker: async ({ page }, use) => {
-    const tracker = createSyncTracker(page);
-    await use(tracker);
-    tracker.assertNoFailures();
   },
 });
 

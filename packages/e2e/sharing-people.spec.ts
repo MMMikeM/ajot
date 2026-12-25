@@ -16,7 +16,7 @@ const withHomeTasks = () => {
       ...template,
       id: "t-sams",
       title: "Fix the gate latch",
-      sortOrder: "b1",
+      sortOrder: "b01",
       categoryId: "c-home",
       userId: SAM.id,
     },
@@ -24,7 +24,7 @@ const withHomeTasks = () => {
       ...template,
       id: "t-mine-home",
       title: "Paint the shed door",
-      sortOrder: "b2",
+      sortOrder: "b02",
       categoryId: "c-home",
     },
   );
