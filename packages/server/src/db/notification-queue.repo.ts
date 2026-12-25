@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, ne, sql, type SQL } from "drizzle-orm";
 import { createId } from "@paralleldrive/cuid2";
 import { db } from "./client";
 import { notificationQueue, tasks, users } from "./schema";
@@ -38,8 +38,26 @@ export const cancelReminder = async (taskId: string) => {
     );
 };
 
-/** Runs at the same time each mark a reminder only once, so only one sends it. */
+type RemindedTask = Pick<typeof tasks.$inferSelect, "id" | "title" | "dueDate">;
+
+/**
+ * Runs at the same time each mark a reminder only once, so only one sends it. The same statement
+ * reads its task: if that failed on its own, the reminder would stay marked and never be sent. One
+ * whose task is done or deleted is marked, but not returned.
+ */
 export const claimDueReminders = async (at: string) => {
+  const taskStillToDo = db
+    .select({
+      task: sql`json_object('id', ${tasks.id}, 'title', ${tasks.title}, 'dueDate', ${tasks.dueDate})`,
+    })
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.id, notificationQueue.taskId),
+        ne(tasks.status, "done"),
+        isNull(tasks.deletedAt),
+      ),
+    );
   const claimed = await db
     .update(notificationQueue)
     .set({ sentAt: at })
@@ -53,19 +71,11 @@ export const claimDueReminders = async (at: string) => {
     .returning({
       id: notificationQueue.id,
       userId: notificationQueue.userId,
-      taskId: notificationQueue.taskId,
+      task: sql<string | null>`(${taskStillToDo})`,
     });
-  const taskIds = claimed.flatMap((row) => (row.taskId ? [row.taskId] : []));
-  if (taskIds.length === 0) return [];
-  const toDo = await db.query.tasks.findMany({
-    where: { id: { in: taskIds }, status: { ne: "done" }, deletedAt: { isNull: true } },
-    columns: { id: true, title: true, dueDate: true },
-  });
-  const byId = new Map(toDo.map((task) => [task.id, task]));
-  return claimed.flatMap(({ id, userId, taskId }) => {
-    const task = taskId ? byId.get(taskId) : undefined;
-    return task ? [{ id, userId, task }] : [];
-  });
+  return claimed.flatMap(({ id, userId, task }) =>
+    task ? [{ id, userId, task: JSON.parse(task) as RemindedTask }] : [],
+  );
 };
 
 /** One whose task has a new reminder since stays marked: the new one is its unsent reminder now. */
@@ -75,31 +85,22 @@ export const releaseReminders = async (ids: string[], at: string) => {
     WHERE ${inArray(notificationQueue.id, ids)} AND ${eq(notificationQueue.sentAt, at)}`);
 };
 
-// Two bound values a user, well under SQLite's limit on them in one statement
-export const DIGEST_CLAIM_CHUNK = 200;
-
 /**
  * Records a digest for `day` for each of these users who has none that day. Runs at the same time
- * record each user's only once. A user deleted since they were read is passed over.
+ * record each user's only once. A user deleted since they were read is passed over. One statement
+ * however many there are, so none is marked by a claim that fails, and as JSON it can't reach
+ * SQLite's limit on bound values.
  */
 export const claimDigests = async (userIds: string[], day: string, at: string) => {
-  const claimed: { id: string; userId: string }[] = [];
-  for (let start = 0; start < userIds.length; start += DIGEST_CLAIM_CHUNK) {
-    const chunk = userIds.slice(start, start + DIGEST_CLAIM_CHUNK);
-    const rows = sql.join(
-      chunk.map((userId) => sql`(${createId()}, ${userId})`),
-      sql`, `,
-    );
-    claimed.push(
-      ...(await db.all<{ id: string; userId: string }>(sql`INSERT INTO ${notificationQueue}
-          (id, user_id, type, scheduled_for, sent_at)
-        SELECT column1, column2, 'overdue-digest', ${day}, ${at} FROM (VALUES ${rows})
-        WHERE column2 IN (SELECT id FROM ${users})
-        ON CONFLICT DO NOTHING
-        RETURNING id, user_id AS "userId"`)),
-    );
-  }
-  return claimed;
+  if (userIds.length === 0) return [];
+  const rows = JSON.stringify(userIds.map((userId) => ({ id: createId(), userId })));
+  return db.all<{ id: string; userId: string }>(sql`INSERT INTO ${notificationQueue}
+      (id, user_id, type, scheduled_for, sent_at)
+    SELECT value ->> 'id', value ->> 'userId', 'overdue-digest', ${day}, ${at}
+    FROM json_each(${rows})
+    WHERE value ->> 'userId' IN (SELECT id FROM ${users})
+    ON CONFLICT DO NOTHING
+    RETURNING id, user_id AS "userId"`);
 };
 
 export const releaseDigests = async (ids: string[]) => {

@@ -3,18 +3,9 @@ import { eq } from "drizzle-orm";
 import { db } from "./client";
 import * as notificationQueueRepo from "./notification-queue.repo";
 import { notificationQueue, tasks, users } from "./schema";
+import { refusing } from "./test-client";
 
-// vi.mock runs before this file's imports, so the database it builds can only be imported there
-vi.mock("./client", async () => {
-  const { DatabaseSync } = await import("node:sqlite");
-  const { fileURLToPath } = await import("node:url");
-  const { drizzle } = await import("drizzle-orm/node-sqlite");
-  const { migrate } = await import("./migrator");
-  const { relations } = await import("./schema");
-  const memory = drizzle({ client: new DatabaseSync(":memory:"), relations });
-  await migrate(memory, fileURLToPath(new URL("../../drizzle", import.meta.url)));
-  return { db: memory, inTransaction: (run: (tx: typeof memory) => unknown) => run(memory) };
-});
+vi.mock("./client", () => import("./test-client"));
 
 const rows = () =>
   db.query.notificationQueue.findMany({
@@ -82,6 +73,32 @@ describe("claiming the reminders due", () => {
     await notificationQueueRepo.scheduleReminder("t1");
   });
 
+  test("hands each to this run or the next, though reading its task fails", async () => {
+    const reading = vi
+      .spyOn(db.query.tasks, "findMany")
+      .mockRejectedValueOnce(new Error("lost the connection"));
+    const thisRun = await notificationQueueRepo.claimDueReminders(at).catch(() => []);
+    const nextRun = await notificationQueueRepo.claimDueReminders(at);
+    reading.mockRestore();
+    expect([...thisRun, ...nextRun]).toHaveLength(1);
+  });
+
+  test("marks one whose task is done or deleted, without handing it out", async () => {
+    const title = `Pay "rent"\n🏠`;
+    await db.update(tasks).set({ title }).where(eq(tasks.id, "t1"));
+    const other = { userId: "alice", title: "Other", dueDate: "2026-11-01" };
+    await db.insert(tasks).values([
+      { ...other, id: "done", status: "done" },
+      { ...other, id: "deleted", deletedAt: at },
+    ]);
+    for (const id of ["done", "deleted"]) await notificationQueueRepo.scheduleReminder(id);
+
+    expect(await notificationQueueRepo.claimDueReminders(at)).toMatchObject([
+      { userId: "alice", task: { id: "t1", title, dueDate: "2026-11-01" } },
+    ]);
+    expect((await rows()).map((row) => row.sentAt)).toEqual([at, at, at]);
+  });
+
   test("released after the task got a new reminder, stays marked", async () => {
     const [claimed] = await notificationQueueRepo.claimDueReminders(at);
     await setDueDate("2026-11-08");
@@ -107,15 +124,15 @@ describe("claiming the day's digests", () => {
     expect(userIdsOf(claimed)).toEqual(["alice", "bob"]);
   });
 
-  test("claims everyone across several statements", async () => {
-    const many = Array.from(
-      { length: notificationQueueRepo.DIGEST_CLAIM_CHUNK * 2 + 1 },
-      (_, i) => `user-${i}`,
-    );
+  test("a claim for many people that fails partway leaves them all to the next run", async () => {
+    const many = Array.from({ length: 401 }, (_, i) => `user-${i}`);
     await db
       .insert(users)
       .values(many.map((id) => ({ id, name: id, username: id, passwordHash: "x" })));
-    const claimed = await notificationQueueRepo.claimDigests(many, "2026-10-28", morning);
-    expect(userIdsOf(claimed)).toEqual([...many].sort());
+    const claim = () => notificationQueueRepo.claimDigests(many, "2026-10-28", morning);
+    await refusing(["INSERT ON notification_queue WHEN NEW.user_id = 'user-400'"], () =>
+      expect(claim()).rejects.toThrow(),
+    );
+    expect(userIdsOf(await claim())).toEqual([...many].sort());
   });
 });
