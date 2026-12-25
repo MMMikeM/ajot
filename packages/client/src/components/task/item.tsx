@@ -221,14 +221,13 @@ function TaskRow({
     setAddingSubtask(false);
   }
   const addSubtaskRef = useRef<HTMLButtonElement>(null);
-  const savingSubtask = subtaskCountAtSubmit !== null;
+  const subtaskSubmitted = useRef(false);
   // The field takes the keyboard focus with it when it closes, so the button that opened it gets it
   useEffect(() => {
-    if (!savingSubtask) return;
-    return () => {
-      if (document.activeElement === document.body) addSubtaskRef.current?.focus();
-    };
-  }, [savingSubtask]);
+    if (addingSubtask || !subtaskSubmitted.current) return;
+    subtaskSubmitted.current = false;
+    if (document.activeElement === document.body) addSubtaskRef.current?.focus();
+  }, [addingSubtask]);
 
   // A task the user can't change or delete has nothing in its tray
   const swipeEnabled = IS_TOUCH && !isSubtask && ((canEdit && !isDone) || canDelete);
@@ -277,6 +276,7 @@ function TaskRow({
   const submitSubtask = () => {
     const title = subtaskTitle.trim();
     if (title) {
+      subtaskSubmitted.current = true;
       onAddSubtask(task, title);
       setSubtaskTitle("");
       setSubtaskCountAtSubmit(subtasks.length);
