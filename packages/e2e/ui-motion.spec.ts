@@ -380,6 +380,22 @@ test.describe("several toasts", () => {
   const toastOf = (page: Page, title: string) =>
     page.locator("[data-toast-undo]", { hasText: title });
 
+  // On Linux, headless Chromium follows a tap with a mouse move to 0,0, where it thinks the cursor
+  // is, which folds the toasts as if a pointer had left them. A phone has no cursor.
+  test.beforeEach(async ({ page }, testInfo) => {
+    if (!isMobile(testInfo)) return;
+    await page.addInitScript(() => {
+      for (const type of ["mouseout", "mouseover", "mousemove"] as const)
+        window.addEventListener(
+          type,
+          (event) => {
+            if (event.clientX === 0 && event.clientY === 0) event.stopImmediatePropagation();
+          },
+          true,
+        );
+    });
+  });
+
   const tickThree = async (page: Page, testInfo: TestInfo) => {
     await openList(page);
     for (const title of TICKED)
